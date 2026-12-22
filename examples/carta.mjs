@@ -1,10 +1,10 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDF, rgb } from "sanpdf";
 
 // Datos ficticios. Edita este objeto para personalizar la carta.
-export const datos = {
+const datos = {
   remitente: {
     organizacion: "Centro Educativo Los Álamos",
     direccion: "Av. Los Álamos 123, Lima",
@@ -41,61 +41,54 @@ export const datos = {
 
 export function createLetter(carta = datos) {
   const gris = rgb(0.35, 0.35, 0.35);
-
-  return PDF.create({
+  const doc = new PDF({
     title: `Carta ${carta.numero} - ${carta.asunto}`,
     author: carta.remitente.nombre,
     subject: carta.asunto,
-  }).page(page => {
-    page.size("A4").margin(56).defaultTextStyle({ fontSize: 11, lineHeight: 16 });
-    page.sectionGap(24);
-
-    page.header().column(header => {
-      header.gap(5);
-      header.text(carta.remitente.organizacion).fontSize(17).lineHeight(22).bold();
-      header.text(carta.remitente.direccion).fontSize(9).color(gris);
-    });
-
-    page.content().column(column => {
-      column.gap(16);
-      column.text(`${carta.lugar}, ${carta.fecha}`).alignRight();
-      column.text(`CARTA N.º ${carta.numero}`).bold();
-
-      // La fila mantiene juntos los datos del destinatario al cambiar de página.
-      column.row(row => {
-        row.item().column(recipient => {
-          recipient.gap(3);
-          recipient.text(carta.destinatario.nombre).bold();
-          recipient.text(`${carta.destinatario.cargo}\n${carta.destinatario.organizacion}\nPresente.`);
-        });
-      });
-
-      column.text(`Asunto: ${carta.asunto}`).bold().keepTogether();
-      column.text(carta.saludo);
-      for (const parrafo of carta.parrafos) column.text(parrafo);
-
-      // Despedida y firma permanecen juntas; padding deja espacio para firmar a mano.
-      column.row(row => {
-        row.item().column(signature => {
-          signature.gap(4);
-          signature.text(carta.despedida);
-          signature.text(carta.remitente.nombre).bold().padding({ top: 28 });
-          signature.text(carta.remitente.cargo);
-        });
-      });
-    });
-
-    page.footer().row(row => {
-      row.item().text(carta.remitente.contacto).fontSize(8).color(gris);
-      row.item(110).pageNumber().fontSize(8).alignRight().color(gris);
-    });
+    size: "A4",
+    margin: 56,
+    fontSize: 11,
   });
+  // El interlineado de 16 pt es el de todo el cuerpo de la carta.
+  const texto = (flujo, contenido) => flujo.text(contenido).lineHeight(16);
+
+  const encabezado = doc.header();
+  encabezado.gap(5);
+  encabezado.text(carta.remitente.organizacion).fontSize(17).lineHeight(22).bold();
+  // El padding inferior separa el encabezado del contenido (24 pt en total).
+  encabezado.text(carta.remitente.direccion).fontSize(9).color(gris).padding({ bottom: 12 });
+
+  doc.gap(16);
+  texto(doc, `${carta.lugar}, ${carta.fecha}`).alignRight();
+  texto(doc, `CARTA N.º ${carta.numero}`).bold();
+
+  // Una sola columna mantiene juntos los datos del destinatario al cambiar de página.
+  const [destinatario] = doc.columns("*");
+  destinatario.gap(3);
+  texto(destinatario, carta.destinatario.nombre).bold();
+  texto(destinatario, `${carta.destinatario.cargo}\n${carta.destinatario.organizacion}\nPresente.`);
+
+  texto(doc, `Asunto: ${carta.asunto}`).bold().keepTogether();
+  texto(doc, carta.saludo);
+  for (const parrafo of carta.parrafos) texto(doc, parrafo);
+
+  // Despedida y firma permanecen juntas; padding deja espacio para firmar a mano.
+  const [firma] = doc.columns("*");
+  firma.gap(4);
+  texto(firma, carta.despedida);
+  texto(firma, carta.remitente.nombre).bold().padding({ top: 28 });
+  texto(firma, carta.remitente.cargo);
+
+  // El padding superior separa el pie del contenido (24 pt en total).
+  const [contacto, pagina] = doc.footer().columns("*", 110);
+  contacto.text(carta.remitente.contacto).fontSize(8).color(gris).padding({ top: 12 });
+  pagina.pageNumber().fontSize(8).alignRight().color(gris).padding({ top: 12 });
+  return doc;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const document = createLetter().toDocument();
-  const directory = new URL("../output/", import.meta.url);
-  await mkdir(directory, { recursive: true });
-  await writeFile(new URL("carta.pdf", directory), document.toBytes());
-  console.log(`Generado output/carta.pdf (${document.pageCount} páginas).`);
+  const doc = createLetter();
+  await mkdir(new URL("../output/", import.meta.url), { recursive: true });
+  await doc.save(fileURLToPath(new URL("../output/carta.pdf", import.meta.url)));
+  console.log(`Generado output/carta.pdf (${doc.pageCount} páginas).`);
 }

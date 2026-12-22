@@ -1,13 +1,13 @@
 {
   "name": "sanpdf",
-  "version": "1.0.2",
-  "description": "Generador de PDF en TypeScript con motor propio y sin dependencias: tablas, imágenes JPEG/PNG, códigos QR, enlaces y paginación automática",
+  "version": "2.0.0",
+  "description": "Librería para generar PDF desde JavaScript y TypeScript, sin dependencias: texto, tablas, listas, imágenes JPEG/PNG, códigos QR, enlaces, encabezados, pies y paginación automática",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     }
   },
   "files": [
@@ -18,10 +18,11 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=18"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "pnpm run clean && tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test tests/*.test.mjs",
     "example": "pnpm run build && node examples/api.mjs",
@@ -33,13 +34,14 @@
     "pdf",
     "pdf-generator",
     "generador-pdf",
-    "typescript",
-    "factura",
-    "invoice",
+    "documento",
+    "informe",
+    "tabla",
     "qr",
     "qrcode",
-    "tablas",
-    "sin-dependencias"
+    "typescript",
+    "sin-dependencias",
+    "peru"
   ],
   "author": "Vilduis <luisvilders@gmail.com>",
   "license": "MIT",
@@ -54,6 +56,7 @@
   "packageManager": "pnpm@12.4.2",
   "type": "module",
   "devDependencies": {
+    "@napi-rs/canvas": "^1.0.9",
     "jsqr": "^1.4.0",
     "pdfjs-dist": "^6.3.289",
     "typescript": "^7.0.2"

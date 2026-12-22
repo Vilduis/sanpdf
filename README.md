@@ -1,8 +1,12 @@
 # SanPDF
 
-Genera documentos PDF desde JavaScript y TypeScript con un motor propio y **sin
-dependencias de ejecución**. Crea pedidos, cartas e informes con tablas, imágenes,
-códigos QR y paginación automática.
+Librería para generar PDF desde JavaScript y TypeScript, para cualquier tipo de documento:
+informes, cartas, contratos, tickets, comprobantes. Usa un motor propio y **no tiene
+dependencias de ejecución**; funciona en Node.js y en el navegador.
+
+Una sola API: creas un `PDF`, añades contenido con métodos encadenables y SanPDF calcula
+alturas, saltos de página, cabeceras de tabla, encabezados y pies. Cuando necesites control
+total, colocas elementos en una posición exacta con `at(x, y)`.
 
 ## Instalación
 
@@ -10,408 +14,367 @@ códigos QR y paginación automática.
 npm install sanpdf
 ```
 
-También puedes usar `pnpm add sanpdf`. Paquete **ESM** (`import`) con tipos
-TypeScript incluidos, para Node.js y aplicaciones de navegador compatibles con ESM.
-Requiere Node.js 18 o superior.
+También puedes usar `pnpm add sanpdf`. Incluye tipos TypeScript, es un paquete ESM y se puede
+cargar con `import` o con `require` (Node.js 20.19 o superior, o 22.12+).
+
+```js
+const { PDF } = require("sanpdf"); // proyectos CommonJS
+```
 
 ## Inicio rápido
 
 ```js
-import { writeFile } from "node:fs/promises";
 import { PDF } from "sanpdf";
 
-const pdf = PDF.create({ title: "Mi pedido" });
+const doc = new PDF({ title: "Mi primer PDF" });
 
-pdf.page(page => {
-  page.size("A4").margin(40);
-  page.header().text("Pedido de venta").fontSize(24).bold();
+doc.heading("Informe mensual");
+doc.text("Resumen de ventas del mes de septiembre.");
+doc.table("Producto", "Cantidad", "Importe")
+  .widths("*", 70, 90)
+  .alignColumns("left", "center", "right")
+  .row("Cable HDMI", 2, "S/ 40.00")
+  .row("Mouse inalámbrico", 1, "S/ 35.00");
 
-  page.content().column(column => {
-    column.gap(12);
-    column.text("Cliente: María López");
-
-    column.table(table => {
-      table.columns(["*", 70, 100]);
-      table.header(["Producto", "Cantidad", "Importe"]);
-      table.row(["Cable HDMI", "2", "S/ 40.00"]);
-    });
-
-    column.text("Total: S/ 40.00").bold().alignRight();
-  });
-
-  page.footer().pageNumber().alignCenter();
-});
-
-await writeFile("pedido.pdf", pdf.toBytes());
+await doc.save("informe.pdf");
 ```
 
-Guárdalo como `pedido.mjs` y ejecuta `node pedido.mjs`. SanPDF ajusta el texto,
-distribuye las tablas y repite encabezados y pies cuando el contenido ocupa varias
-páginas. `toBytes()` devuelve un `Uint8Array`; tu aplicación decide cómo guardarlo
-o descargarlo.
+Ejecútalo con `node informe.mjs`. `save()` solo existe en Node.js; en el navegador usa
+`toBytes()` (consulta [Uso en el navegador](#uso-en-el-navegador)).
 
 Ejemplos completos: [pedido](https://github.com/Vilduis/sanpdf/blob/main/examples/api.mjs)
 y [carta](https://github.com/Vilduis/sanpdf/blob/main/examples/carta.mjs).
 
-## Funciones principales
+## Cómo se organiza
 
-- `PDF.create()` y `page()`: crear el documento y configurar sus páginas.
-- `text()`, `column()` y `row()`: añadir texto y organizar el contenido.
-- `table()`: crear tablas con cabeceras repetidas, celdas combinadas
-  (`colSpan`/`rowSpan`) y paginación automática.
-- `image()` y `qrCode()`: insertar imágenes JPEG/PNG y códigos QR.
-- `header()`, `footer()` y `pageNumber()`: añadir encabezados, pies y numeración.
-- `toBytes()`: obtener el PDF para guardarlo o descargarlo.
+Todo sale del mismo objeto `PDF`, en tres niveles que puedes mezclar:
 
-## Contenido
+1. **Flujo:** `heading`, `text`, `list`, `table`, `image`, `qr`, `divider`, `space`, `pageBreak`.
+   El contenido se apila hacia abajo y pasa a otra página cuando hace falta.
+2. **Diseño:** `header()`, `footer()` y `columns(...)` para encabezados, pies y columnas.
+3. **Posición exacta:** `at(x, y)` coloca texto, imágenes, QR, recuadros y líneas donde tú digas.
 
-- [Páginas y secciones](#páginas-y-secciones)
-- [Texto y estilos](#texto-y-estilos)
-- [Columnas y filas](#columnas-y-filas)
-- [Tablas](#tablas) y [celdas combinadas](#celdas-combinadas)
-- [Imágenes](#imágenes)
-- [Códigos QR](#códigos-qr)
-- [Separadores y espacios](#separadores-y-espacios)
-- [Enlaces y marcadores](#enlaces-y-marcadores)
-- [Componentes reutilizables](#componentes-reutilizables)
-- [Errores](#errores)
-- [Ejemplo: factura con imágenes, QR y enlaces](#ejemplo-factura-con-imágenes-qr-y-enlaces)
-- [Uso en el navegador](#uso-en-el-navegador)
-- [API personalizada](#api-personalizada)
-- [Límites y compatibilidad](#límites-y-compatibilidad)
+Los argumentos son variádicos (`columns("*", 90)`, `widths("*", 90)`, `row("a", "b")`), los valores por defecto
+son razonables y los errores explican qué corregir.
 
-## Páginas y secciones
+## Nivel 1: flujo
 
-```ts
-import { PDF, rgb } from "sanpdf";
-
-const documento = PDF.create({ title: "Informe", author: "Mi aplicación" });
-documento.page(page => {
-  page.size("A4").margin({ top: 48, bottom: 48, left: 40, right: 40 });
-  page.defaultTextStyle({ fontSize: 11, color: rgb(0.15, 0.15, 0.15) });
-  page.sectionGap(16);
-  page.header().text("Informe mensual").fontSize(20).bold();
-  page.content().text("Contenido del informe.");
-  page.footer().pageNumber("Página {page} de {pages}").fontSize(9).alignCenter();
-});
-
-const bytes = documento.toBytes();
-```
-
-- Tamaños: `A4`, `A5`, `Letter`, `Legal` o `[ancho, alto]` en puntos.
-- Valores predeterminados: A4, márgenes de 40 pt, Helvetica de 12 pt y separación
-  de 12 pt entre encabezado/contenido/pie.
-- `header()`, `content()` y `footer()` admiten un único elemento raíz. Para varios,
-  usa `column()` o `row()`. Reemplazar accidentalmente un elemento produce un error.
-- Una sección puede paginar. Su encabezado y pie se repiten y reservan espacio real.
-- Otra llamada a `page()` inicia una sección nueva, con sus propias opciones.
-- `pageNumber()` solo se admite en encabezados y pies. Se calcula con el total real
-  de páginas del documento; la reserva de ancho contempla hasta seis dígitos y debe
-  caber en una línea. También admite texto fijo junto a `{page}` y `{pages}`.
-- `toBytes()` produce los bytes. `toDocument()` devuelve un `PDFDocument` independiente
-  para seguir dibujando con la [API personalizada](#api-personalizada). Cada exportación
-  vuelve a calcular el diseño.
-- Al terminar el callback de `page()`, se copia el modelo: modificar después los
-  estilos o builders conservados por la aplicación no modifica esa sección.
-- Los callbacks de construcción son síncronos. Carga los datos antes de llamar a `page()`.
-
-## Texto y estilos
-
-```ts
-const titulo = { fontSize: 18, bold: true, color: rgb(0.1, 0.25, 0.45) };
-
-documento.page(page => {
-  page.content().column(column => {
-    column.style({ fontSize: 11 });
-    column.text("Resumen").style(titulo);
-    column.text("Texto que se ajusta al ancho automáticamente.")
-      .padding(12)
-      .background(rgb(0.94, 0.96, 0.98))
-      .border(rgb(0.7, 0.7, 0.7));
-    column.text("Firma del responsable").alignRight().keepTogether();
-  });
-});
-```
-
-Los estilos se heredan desde la página y los contenedores. El estilo local tiene
-prioridad. `style()` combina propiedades, por lo que puedes reutilizar un objeto
-y sobrescribir después una propiedad con un método encadenado.
-
-`TextStyle` permite `font`, `fontSize`, `bold`, `italic`, `color`, `align` y `lineHeight`.
-Los métodos abreviados son `font()`, `fontSize()`, `lineHeight()`, `bold()`, `italic()`,
-`color()`, `alignLeft()`, `alignCenter()` y `alignRight()`.
-`bold()` e `italic()` conservan la familia de la fuente seleccionada y se pueden combinar.
-Los colores aceptan `rgb(0.1, 0.25, 0.45)` o una cadena hexadecimal como `"#1F4788"`.
-
-`padding()`, `background()` y `border()` decoran un bloque de texto. El padding
-admite un número o lados individuales. Si el texto se divide entre páginas, cada
-fragmento conserva su decoración y padding. `keepTogether()` impide esa división.
-Los bordes de composición tienen un grosor de 0.5 pt.
-
-### Estilos mezclados en un párrafo
-
-`text()` también acepta una lista de fragmentos. Cada fragmento puede cambiar
-`font`, `bold`, `italic` y `color`, y tener su propio `link`:
-
-```ts
-column.text([
-  "El total es ",
-  { text: "S/ 118.00", style: { bold: true, color: "#C00000" } },
-  ". Paga en ",
-  { text: "example.com/pagos", link: "https://example.com/pagos" },
-  ".",
-]).fontSize(12).alignRight();
-```
-
-El tamaño, el interlineado y la alineación pertenecen al párrafo: se aplican con los
-métodos del bloque, no dentro de los fragmentos (hacerlo produce un error que lo
-explica). El ajuste de líneas trata el párrafo como un todo, así que una palabra
-formada por dos fragmentos no se corta entre ellos. Las celdas de tabla también
-aceptan fragmentos: `{ text: ["Precio ", { text: "final", style: { bold: true } }] }`.
-
-## Columnas y filas
-
-`column()` apila elementos y permite paginarlos. `gap()` define la separación
-entre hermanos (12 pt por defecto), sin crear una página vacía por un espacio final.
-
-```ts
-documento.page(page => {
-  page.content().row(row => {
-    row.gap(16);
-    row.item(120).text("Etiqueta fija").bold();
-    row.item({ weight: 2 }).column(column => {
-      column.gap(4);
-      column.text("Nombre del cliente");
-      column.text("Dirección que puede ocupar varias líneas");
-    });
-    row.item("*").text("Importe").alignRight();
-  });
-});
-```
-
-Los números son anchos fijos; `"*"` equivale a peso 1. El espacio restante después
-de los anchos fijos y separaciones se reparte proporcionalmente por peso.
-`row.item()` usa `"*"` por defecto. Si todos los anchos son fijos, el espacio
-sobrante queda a la derecha. Una fila se alinea arriba y tiene la altura del hijo
-más alto. Se mantiene completa al paginar, incluidos sus contenedores anidados,
-por lo que debe caber en una página. Para unir varios textos cortos en un bloque
-indivisible, colócalos en una columna dentro de `row.item()`.
-
-## Tablas
-
-```ts
-documento.page(page => {
-  page.content().table(table => {
-    table.columns(["*", 80, 100]);
-    table.header(["Descripción", "Cantidad", "Importe"]);
-    table.headerStyle({ bold: true, color: rgb(0.1, 0.25, 0.45) });
-    table.padding(8);
-    table.row([
-      "Servicio de mantenimiento",
-      { text: "1", style: { align: "center" } },
-      { text: "S/ 250.00", style: { align: "right" } },
-    ]);
-  });
-});
-```
-
-- Las columnas usan los mismos anchos que `row()`: números fijos, `"*"` o `{ weight }`.
-- La altura de cada fila depende de la celda más alta.
-- Cada fila debe cubrir exactamente todas las columnas.
-- Las celdas admiten texto o `{ text, style, colSpan, rowSpan }`.
-- `style()` define el estilo común; `headerStyle()` modifica el del encabezado.
-- `padding()`, `border()` y `headerBackground()` personalizan la tabla.
-- El encabezado es opcional. Una tabla con solo cabecera también se puede dibujar.
-- Al continuar en otra página se repite la cabecera, junto con al menos una fila.
-- Una fila que cabe en una página nunca se divide: si no hay espacio, pasa completa
-  a la siguiente.
-- Una fila más alta que una página se divide por líneas: continúa en las páginas
-  siguientes, con la cabecera repetida y los bordes de cada celda cerrados en cada tramo.
-- Solo hay error si la cabecera no deja sitio ni para una línea de la fila. El mensaje
-  indica su índice y el espacio necesario. No se recorta ni se reduce la fuente.
-- Una tabla dentro de `row()` es indivisible, igual que esa fila.
-
-### Celdas combinadas
-
-`colSpan` une columnas y `rowSpan` une filas. Como en HTML, las filas siguientes
-omiten las posiciones que ya cubre una celda con `rowSpan`. `headerRow()` añade
-filas de cabecera para agrupar columnas.
-
-```ts
-documento.page(page => {
-  page.content().table(table => {
-    table.columns(["*", 70, 70, 80]);
-    table.header([
-      { text: "Producto", rowSpan: 2 },
-      { text: "Ventas", colSpan: 2, style: { align: "center" } },
-      { text: "Total", rowSpan: 2, style: { align: "right" } },
-    ]);
-    table.headerRow(["Ene", "Feb"]); // la 1.ª y la 4.ª columna ya están cubiertas
-    table.row([{ text: "Zona norte", rowSpan: 2 }, "10", "20", "30"]);
-    table.row(["5", "5", "10"]);      // sin celda para "Producto"
-    table.row([{ text: "Total general", colSpan: 3 }, "40"]);
-  });
-});
-```
-
-- `header()` define una sola fila de cabecera y reemplaza las anteriores;
-  `headerRow()` añade otra. Todas se repiten juntas en cada página.
-- `colSpan` y `rowSpan` son enteros desde 1. Un `rowSpan` no puede salir de la
-  cabecera ni pasar de la última fila.
-- Si una celda combinada necesita más altura que la suma de sus filas, la diferencia
-  se reparte por igual entre ellas. El texto se alinea arriba.
-- Las filas unidas por `rowSpan` forman un grupo que nunca se divide: si no cabe,
-  pasa completo a la página siguiente. Un grupo más alto que una página produce un
-  `LayoutError` con su rango, por ejemplo `row[3-4]`. Las filas sin `rowSpan`
-  (aunque usen `colSpan`) se siguen dividiendo por líneas cuando hace falta.
-- Una celda que excede las columnas, se superpone con una combinada o una fila que
-  no cubre todas las columnas producen un error que indica la fila y la celda.
-
-## Imágenes
-
-```ts
-import { loadImage } from "sanpdf";
-
-const logo = loadImage(bytesDelArchivo); // JPEG o PNG, como Uint8Array
-
-documento.page(page => {
-  page.header().image(logo).width(80);
-  page.content().column(column => {
-    column.image(logo).height(40).alignCenter();
-    column.image(bytesDeOtraFoto); // también acepta los bytes directamente
-  });
-});
-```
-
-- Solo `width()` o solo `height()`: la otra medida conserva la proporción.
-- Ambos: la imagen se ajusta dentro de ese recuadro sin deformarse.
-- Ninguno: 1 píxel = 1 punto, reducido al ancho disponible si hace falta.
-- Un ancho explícito mayor que el disponible produce un `LayoutError`.
-- Una misma `PDFImage` se guarda una sola vez en el archivo, aunque se repita en el
-  encabezado de cada página. Si pasas bytes, cada llamada crea una imagen nueva.
-
-Los formatos admitidos se detallan en [Límites y compatibilidad](#límites-y-compatibilidad).
-
-## Códigos QR
-
-```ts
-column.qrCode("20123456789|01|F001|123|18.00|118.00|2026-09-27|6|20100070970|")
-  .size(110)            // lado total en puntos, incluido el margen blanco
-  .errorCorrection("Q") // L, M (por defecto), Q o H
-  .alignRight();
-```
-
-El QR se dibuja con vectores, no como imagen: es nítido a cualquier escala y ocupa
-pocos bytes. Se elige automáticamente la versión más pequeña (1–40) y el modo más
-compacto (numérico, alfanumérico o bytes UTF-8). El tamaño incluye la zona de silencio
-de 4 módulos que exige la norma. Un contenido demasiado largo produce un error claro.
-
-## Separadores y espacios
-
-```ts
-column.text("Resumen");
-column.divider();                           // línea gris de 1 pt a todo el ancho
-column.divider().color("#1F4788").thickness(2);
-column.space(mm(10));                       // espacio vertical adicional
-```
-
-`space()` se suma al `gap()` de la columna y, como éste, se omite al comienzo de una
-página. `mm()`, `cm()` e `inch()` convierten a puntos en cualquier medida.
-
-## Enlaces y marcadores
-
-```ts
-column.text("Visita nuestra tienda").link("https://example.com/tienda");
-column.text("1. Introducción").bold().bookmark();
-column.text("2. Resultados del mes").bold().bookmark("Resultados");
-```
-
-- `link()` hace clicable todo el bloque; un fragmento con su propio `link` lo sustituye.
-  La dirección debe incluir el esquema: `https://`, `mailto:` o `tel:`.
-- `bookmark()` añade una entrada al panel lateral del lector que salta a la página
-  donde se dibuja el texto. Sin argumento usa el propio texto como título.
-  No se admite en encabezados o pies, porque se repetirían en cada página.
-
-## Componentes reutilizables
-
-Un componente puede ser una función TypeScript que recibe un builder y datos:
-
-```ts
-import type { ColumnBuilder } from "sanpdf";
-
-function cliente(column: ColumnBuilder, nombre: string, direccion: string) {
-  column.text("Cliente").bold();
-  column.text(nombre);
-  column.text(direccion);
-}
-
-documento.page(page => {
-  page.content().column(column => cliente(column, "María López", "Lima"));
-});
-```
-
-No requiere registro global, herencia ni una clase por plantilla.
-
-## Errores
-
-Un `LayoutError` expone `path`, por ejemplo
-`page[1].content.column[3].row[2].cell[1]`, y un mensaje que explica el problema.
-Los índices de los mensajes empiezan en 1. Se mide todo antes de renderizar;
-una exportación fallida no modifica el modelo ni devuelve un PDF parcial.
-
-## Ejemplo: factura con imágenes, QR y enlaces
-
-En Node.js, coloca `logo.png` junto al script antes de ejecutarlo:
+### Títulos y texto
 
 ```js
-import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { PDF, loadImage, mm } from "sanpdf";
+import { PDF } from "sanpdf";
 
-// La misma imagen se guarda una sola vez aunque se repita en el encabezado.
-const logo = loadImage(readFileSync("logo.png"));
-const pdf = PDF.create({ title: "Factura F001-123" }).page(page => {
-  page.size("A4").margin(mm(15));
-  page.header().row(row => {
-    row.item(mm(30)).image(logo).width(mm(25));
-    row.item().text("FACTURA ELECTRÓNICA\nF001-123").bold().alignRight();
-  });
-  page.content().column(column => {
-    column.text("Resumen").fontSize(16).bold().color("#1F4788").bookmark();
-    column.text(["Total a pagar: ", { text: "S/ 118.00", style: { bold: true } }]);
-    column.divider();
-    column.text(["Consulta tu comprobante en ",
-      { text: "example.com/comprobantes", link: "https://example.com/comprobantes" }]);
-    column.space(mm(5));
-    column.qrCode("20123456789|01|F001|123|18.00|118.00|2026-09-27|6|20100070970|")
-      .size(mm(30)).alignRight();
-  });
-});
-
-await writeFile("factura.pdf", pdf.toBytes());
+const doc = new PDF();
+doc.heading("Título principal");            // nivel 1: 20 pt, negrita
+doc.heading("Sección", 2);                   // nivel 2: 16 pt
+doc.heading("Subsección", 3);                // nivel 3: 13 pt
+doc.text("Un párrafo normal que se ajusta solo al ancho de la página.");
+doc.text("Texto destacado")
+  .fontSize(14).bold().italic().color("#1F4788").alignCenter();
+doc.text("Con fondo y borde").padding(10).fill("#F0F5FA").border("#1F4788", 1);
+doc.text("Dos líneas\nseparadas por un salto").lineHeight(20);
+doc.text("Courier").font("Courier");
 ```
+
+Métodos de `text()` (y de `heading()`): `fontSize`, `lineHeight`, `font`, `bold`, `italic`,
+`color`, `alignLeft`, `alignCenter`, `alignRight`, `padding`, `fill` (fondo),
+`border(color, grosor?)`, `keepTogether`, `link(url)` y `bookmark(título?)`. Cada método valida su
+valor al llamarlo.
+
+Los colores son cadenas hexadecimales (`"#1F4788"`, `"#abc"`) o `rgb(r, g, b)` con componentes
+entre 0 y 1. `padding` acepta un número o `{ top, right, bottom, left }`. Los párrafos largos
+continúan en la página siguiente; `keepTogether()` evita que un bloque se divida. Los espacios
+iniciales y repetidos se conservan tal como los escribes; solo se descartan los que quedan en el
+punto donde una línea se parte sola. El tabulador equivale a cuatro espacios.
+
+### Texto enriquecido
+
+Una lista de fragmentos mezcla estilos dentro de un párrafo. Cada fragmento es una cadena o un
+`Span` (`{ text, style?, link? }`):
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.text([
+  "El total es ",
+  { text: "S/ 1,250.00", style: { bold: true, color: "#1F4788" } },
+  " y se paga en ",
+  { text: "soles", style: { italic: true } },
+  ". Más información en ",
+  { text: "example.com", link: "https://example.com", style: { color: "#1F4788" } },
+  ".",
+]).fontSize(12);
+```
+
+El estilo de un fragmento admite `font`, `bold`, `italic` y `color`; el tamaño, el interlineado
+y la alineación son del párrafo.
+
+### Listas
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.list("Primer punto", "Segundo punto", ["Con ", { text: "negrita", style: { bold: true } }]);
+doc.list("Paso uno", "Paso dos", "Paso tres").ordered();          // 1. 2. 3.
+doc.list("Desde cinco", "Seis").ordered(5);
+doc.list("Con guion", "Otro").bullet("-").gap(2).indent(18);
+```
+
+### Tablas
+
+`table(...cabeceras)` crea la tabla con su primera fila de cabecera; `row(...celdas)` añade
+filas. Una celda es texto, un número (se muestra limpio: `0.1 * 3` es `0.3`, sin notación científica)
+o un objeto `Cell`.
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF({ size: "A4", margin: 40 });
+doc.table("Producto", "Cant.", "Importe")
+  .widths("*", 60, 90)                             // "*" reparte el resto; los números son puntos
+  .alignColumns(undefined, "center", "right")      // undefined conserva la alineación heredada
+  .stripedRows()                                   // filas alternadas
+  .row("Cable HDMI", 2, "S/ 40.00")
+  .row("Mouse", 1, { text: "S/ 35.00", fill: "#FFCC00" })
+  .row({ text: "Teclado (envío incluido)", colSpan: 2 }, "S/ 90.00")
+  .footerRow({ text: "Total", colSpan: 2 }, "S/ 165.00");
+```
+
+- **Cabecera repetida:** si la tabla continúa en otra página, la cabecera se vuelve a dibujar.
+  Las filas muy altas se dividen entre páginas por líneas.
+- **Más de una fila de cabecera:** `headerRow(...)` añade filas, por ejemplo para agrupar columnas.
+- **Celdas combinadas:** `colSpan` y `rowSpan` en `{ text, colSpan, rowSpan }`. Las filas unidas
+  por `rowSpan` se mantienen juntas al paginar.
+- **Anchos:** sin `widths()`, las columnas se reparten por igual según las celdas de la cabecera
+  (o de la primera fila).
+- **Totales:** `footerRow(...)` va tras el cuerpo, en negrita y con fondo; no se repite por página y
+  nunca queda sola en una página: viaja con la última fila del cuerpo.
+- **Estilos:** `style(...)` (toda la tabla), `headerStyle(...)`, `footerStyle(...)`, `padding(...)`,
+  `border(color, grosor?)`, `headerFill(color)`, `footerFill(color)` y `stripedRows(color?)`.
+  Una celda puede llevar su propio `style` y `fill`, que tienen prioridad. Las celdas se copian al
+  añadirlas: cambiar el objeto después no altera el PDF.
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.table("Concepto", { text: "Detalle", colSpan: 2 })
+  .widths("*", 80, 80)
+  .headerRow("", "Cantidad", "Precio")
+  .headerStyle({ color: "#FFFFFF" }).headerFill("#1F4788")
+  .row("Servicio", 3, "S/ 30.00")
+  .row({ text: "Descuento", style: { italic: true } }, 1, "S/ -5.00");
+```
+
+### Imágenes
+
+`image(bytes)` recibe el contenido de un archivo JPEG o PNG como `Uint8Array`:
+
+```js
+import { readFile } from "node:fs/promises";
+import { PDF } from "sanpdf";
+
+const logo = new Uint8Array(await readFile("logo.png"));
+
+const doc = new PDF();
+doc.image(logo).width(120).alignCenter();   // el alto conserva la proporción
+doc.image(logo).height(40).alignRight();
+doc.image(logo).width(200).height(50);      // se ajusta dentro del recuadro sin deformarse
+```
+
+Sin tamaño, 1 píxel equivale a 1 punto. Si la imagen no cabe en el ancho disponible se reduce
+proporcionalmente, también con `width` o `height`. Los JPEG con orientación EXIF (fotos de móvil)
+se dibujan derechos.
+
+Los bytes se leen en el momento de llamar a `image()`: modificarlos después no tiene efecto. Si
+repites los mismos bytes (el mismo `Uint8Array`), la imagen se incluye una sola vez en el PDF.
+
+### Códigos QR
+
+Los QR se dibujan con vectores: nítidos a cualquier escala. El texto con caracteres no ASCII
+(Ñ, €…) se codifica como UTF-8.
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.qr("https://example.com/pedidos/0001").size(100).alignRight();
+doc.qr("Datos importantes").color("#1F4788").errorCorrection("H");   // L, M (por defecto), Q o H
+```
+
+### Separadores, espacios y saltos de página
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.text("Primera parte");
+doc.divider().color("#CCCCCC").thickness(2);   // línea de ancho completo
+doc.space(24);                                 // exactamente 24 pt, sin la separación entre elementos
+doc.text("Segunda parte");
+doc.pageBreak();                               // continúa en una página nueva
+doc.text("Otra página");
+doc.gap(8);                                    // separación entre elementos (12 por defecto)
+```
+
+`pageBreak()` solo se admite en el contenido principal (no dentro de columnas, encabezados ni
+pies) y nunca crea páginas vacías. `space()` se omite al inicio de una página.
+
+### Enlaces y marcadores
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.heading("Capítulo 1").bookmark();                 // usa el texto como título del marcador
+doc.heading("Anexos").bookmark("Anexos y tablas");    // o un título propio
+doc.text("Visita nuestro sitio").link("https://example.com");
+doc.text(["Escríbenos a ", { text: "hola@example.com", link: "mailto:hola@example.com" }]);
+```
+
+Los enlaces admiten `http://`, `https://`, `mailto:` y `tel:`; otros esquemas (`javascript:`, `file:`…) se rechazan. Los marcadores aparecen en el panel lateral
+del lector de PDF.
+
+## Nivel 2: diseño
+
+### Encabezado, pie y numeración de página
+
+`header()` y `footer()` devuelven un flujo de sección (con los mismos métodos de arriba) que se repite
+en todas las páginas. Solo las secciones tienen `pageNumber()`, que admite `{page}` y `{pages}`:
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF({ margin: 50 });
+doc.header().text("Empresa Ejemplo S.A.C.").fontSize(10).color("#666666");
+doc.footer().pageNumber("Página {page} de {pages}").fontSize(9).alignCenter();   // formato por defecto
+doc.heading("Contenido");
+doc.text("…");
+```
+
+Varias llamadas a `header()` o `footer()` añaden elementos al mismo encabezado o pie. Dentro de
+ellos no existe `pageBreak()`, y `columns()` de una sección devuelve columnas que también admiten
+`pageNumber()`.
+
+### Columnas
+
+`columns(...anchos)` reparte el ancho y devuelve un flujo por columna, que puedes desestructurar.
+Un número son puntos, `"*"` reparte el espacio restante y `{ weight: n }` da una proporción:
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+const [izquierda, derecha] = doc.columns("*", 120);
+izquierda.gap(4);
+izquierda.text("CLIENTE").bold();
+izquierda.text("María López\nAv. Los Álamos 123, Lima");
+derecha.text("N.º 0001").alignRight();
+
+// Las columnas se pueden anidar y mezclar proporciones.
+const [principal, lateral] = doc.columns({ weight: 2 }, { weight: 1 });
+const [a, b] = principal.columns("*", "*");
+a.text("Anidada A");
+b.text("Anidada B");
+lateral.text("Lateral");
+```
+
+Una fila de columnas no se divide entre páginas. `gap(n)` en un flujo (documento, columna,
+encabezado o pie) cambia la separación entre sus elementos.
+
+## Nivel 3: posición exacta
+
+`at(x, y)` coloca un elemento en la página actual del flujo. Las coordenadas están en puntos desde
+la esquina **superior izquierda** (`mm()`, `cm()` e `inch()` convierten a puntos). Lo colocado no
+ocupa espacio: el contenido siguiente continúa donde estaba.
+
+```js
+import { readFile } from "node:fs/promises";
+import { PDF, mm } from "sanpdf";
+
+const logo = new Uint8Array(await readFile("logo.png"));
+const doc = new PDF({ margin: mm(20) });
+
+doc.at(mm(20), mm(10)).image(logo).width(mm(30));
+doc.at(300, 40).text("Factura\nN.º F001-00000001", { width: 200 }).alignRight().bold();
+doc.at(40, 120).box(515, 60).fill("#F0F5FA").border("#1F4788", 1.5);
+doc.at(40, 200).line(555, 200).color("#CCCCCC").thickness(0.5);
+doc.at(450, 700).qr("https://example.com").size(90);
+
+doc.heading("Documento");   // el flujo sigue su curso
+```
+
+| Método | Qué dibuja |
+| --- | --- |
+| `at(x, y).text(contenido, { width? })` | Texto con los mismos métodos que `text()`. Se ajusta por líneas al `width` indicado o, sin él, hasta el margen derecho de la página. |
+| `at(x, y).image(bytes)` | Imagen JPEG o PNG; `width(...)` y `height(...)`. Sin tamaño, 1 píxel = 1 punto. |
+| `at(x, y).qr(contenido)` | Código QR; `size`, `color`, `errorCorrection`. |
+| `at(x, y).box(ancho, alto)` | Recuadro; `fill(color)` y `border(color, grosor?)`. Sin ninguno, borde negro de 0.5 pt. |
+| `at(x, y).line(x2, y2)` | Línea recta hasta (x2, y2); `color` y `thickness`. |
+
+`at()` solo se usa sobre el documento (no en columnas, encabezados ni pies).
+
+## Opciones de `new PDF()`
+
+| Opción | Descripción |
+| --- | --- |
+| `size` | `"A4"` (por defecto), `"A5"`, `"Letter"`, `"Legal"` o `[ancho, alto]` en puntos. |
+| `landscape` | `true` para página horizontal (deja el lado mayor como ancho). |
+| `margin` | Margen en puntos: un número o `{ top, right, bottom, left }`. 40 por defecto. |
+| `font` | Fuente estándar del texto (`"Helvetica"` por defecto). |
+| `fontSize` | Tamaño de fuente en puntos (12 por defecto). |
+| `title`, `author`, `subject`, `keywords`, `creator` | Metadatos del documento. |
+| `compress` | `false` desactiva la compresión del contenido (útil para inspeccionarlo). `true` por defecto. |
+
+```js
+import { PDF, mm } from "sanpdf";
+
+const doc = new PDF({
+  title: "Contrato de servicios",
+  author: "Empresa Ejemplo S.A.C.",
+  size: "Letter",
+  landscape: true,
+  margin: { top: mm(25), right: mm(20), bottom: mm(25), left: mm(20) },
+  font: "Times-Roman",
+  fontSize: 11,
+});
+doc.text("Texto del contrato.");
+```
+
+Fuentes disponibles: `Helvetica`, `Times-Roman` y `Courier`, cada una con sus variantes
+`-Bold`, `-Oblique` (`-Italic` en Times) y `-BoldOblique` (`-BoldItalic`).
+
+## Salida
+
+```js
+import { PDF } from "sanpdf";
+
+const doc = new PDF();
+doc.text("Hola");
+
+const bytes = doc.toBytes();   // Uint8Array; puedes llamarlo varias veces
+console.log(doc.pageCount);    // páginas que tendrá el documento con el contenido actual
+await doc.save("salida.pdf");  // solo Node.js
+```
+
+Un documento sin contenido produce una página en blanco.
 
 ## Uso en el navegador
 
-SanPDF devuelve un `Uint8Array` y no accede al disco ni a la red. En una aplicación
-con un bundler compatible con ESM (por ejemplo, Vite), instala `sanpdf` e impórtalo
-como cualquier dependencia. El navegador por sí solo no resuelve el nombre
-`"sanpdf"` sin un bundler o un mapa de importaciones.
-
-Llama a esta función desde un botón de tu aplicación para crear y descargar el PDF:
+SanPDF no accede al disco ni a la red: `toBytes()` devuelve un `Uint8Array`. En una aplicación
+con un bundler compatible con ESM (por ejemplo, Vite) instala `sanpdf` e impórtalo como cualquier
+dependencia. Llama a esta función desde un botón para crear y descargar el PDF:
 
 ```js
 import { PDF } from "sanpdf";
 
 export function descargarPDF() {
-  const pdf = PDF.create({ title: "Mi documento" });
-  pdf.page(page => {
-    page.size("A4").margin(40);
-    page.content().text("¡Hola, España!").fontSize(20);
-  });
+  const doc = new PDF({ title: "Mi documento" });
+  doc.heading("¡Hola, España!");
 
-  const bytes = pdf.toBytes();
-  const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+  const blob = new Blob([doc.toBytes()], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -423,228 +386,212 @@ export function descargarPDF() {
 }
 ```
 
-Para usar imágenes, obtén sus bytes antes de construir el documento. Por ejemplo,
-con un `File` seleccionado en un campo de archivo:
+Para usar imágenes, obtén sus bytes antes de construir el documento; por ejemplo, con un `File`
+de un campo de archivo:
 
 ```js
-import { loadImage } from "sanpdf";
-
-const logo = loadImage(new Uint8Array(await archivo.arrayBuffer()));
+const logo = new Uint8Array(await archivo.arrayBuffer());
+doc.image(logo).width(80);
 ```
 
-Después usa `page.header().image(logo).width(80)` o `column.image(logo)`.
-Los callbacks de `page()` son síncronos; completa las operaciones asíncronas antes
-de llamarlos.
+`save()` falla con un error claro en el navegador: usa `toBytes()`.
 
-## API personalizada
+## Utilidades para Perú
 
-Usa `PDFDocument` cuando quieras decidir tú la posición exacta de cada elemento:
-plantillas, formularios preimpresos, etiquetas o diseños libres. Las medidas están
-en puntos; el origen está arriba a la izquierda.
-
-### Dibujar en posiciones exactas
+Un módulo opcional para documentos peruanos; no cambia el resto de la librería.
 
 ```js
-import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { PDFDocument, PageSizes, StandardFonts, rgb } from "sanpdf";
+import {
+  PDF, TipoComprobante, TipoDocumentoIdentidad,
+  formatearMonto, montoEnLetras, numeroEnLetras, validarRUC, validarDNI, textoQRSunat,
+} from "sanpdf";
 
-const pdf = new PDFDocument({ title: "Mi informe", author: "José" });
-const page = pdf.addPage(PageSizes.A4);
+formatearMonto(1234.5);                         // "S/ 1,234.50"
+formatearMonto(-8, { moneda: "USD" });          // "US$ -8.00"
+formatearMonto(1234.5, { simbolo: false });     // "1,234.50"
+montoEnLetras(1250.5);                          // "MIL DOSCIENTOS CINCUENTA CON 50/100 SOLES"
+montoEnLetras(10, { moneda: "USD", conector: "Y" });
+numeroEnLetras(21);                             // "VEINTIUNO"
+validarRUC("20131312955");                      // true (formato, prefijo y dígito verificador)
+validarDNI("12345678");                         // true (8 dígitos)
 
-page.drawText("¡Hola, España!", {
-  x: 40,
-  y: 60,
-  size: 20,
-  font: StandardFonts.HelveticaBold,
-  color: rgb(0.15, 0.25, 0.4),
-});
-
-page.drawText("Primera línea\nSegunda línea", {
-  x: 40, y: 100, size: 12, lineHeight: 18,
-});
-
-page.drawRectangle({
-  x: 40, y: 150, width: 200, height: 70,
-  fillColor: rgb(0.94, 0.96, 0.98),
-  borderColor: rgb(0.15, 0.25, 0.4),
-  borderWidth: 1,
-});
-
-page.drawLine({
-  start: { x: 40, y: 250 },
-  end: { x: 300, y: 250 },
-  width: 1,
-});
-
-// Coloca un archivo logo.jpg junto al script antes de ejecutarlo.
-page.drawImage(readFileSync("logo.jpg"), { x: 40, y: 300, width: 120 });
-page.drawQRCode("https://example.com", { x: 400, y: 300, size: 100 });
-page.drawText("Visitar sitio web", { x: 40, y: 465, size: 12 });
-page.addLink({ x: 40, y: 450, width: 200, height: 20, url: "https://example.com" });
-pdf.addBookmark("Portada", page);
-
-await writeFile("informe.pdf", pdf.toBytes());
+const doc = new PDF();
+doc.qr(textoQRSunat({
+  rucEmisor: "20131312955",
+  tipoComprobante: TipoComprobante.FACTURA,      // "01"
+  serie: "F001",
+  numero: 1,
+  igv: 18,
+  total: 118,
+  fechaEmision: "2026-09-26",                    // "AAAA-MM-DD" o un Date
+  tipoDocumentoAdquirente: TipoDocumentoIdentidad.DNI,
+  numeroDocumentoAdquirente: "12345678",
+})).size(90);
 ```
 
-- En `drawText`, `y` indica la línea base de la primera línea.
-- En rectángulos, imágenes y QR, `x` e `y` indican la esquina superior izquierda.
-- Texto y líneas son negros por defecto. Un rectángulo sin colores tiene borde
-  negro; con solo `fillColor`, tiene relleno sin borde.
-- `drawImage` acepta bytes o una imagen creada con `loadImage()`. Si solo indicas
-  `width` o `height`, conserva la proporción. Una misma `PDFImage` se almacena una
-  sola vez aunque se dibuje repetidamente.
-- `drawQRCode` usa `size` como lado total, incluida la zona de silencio de 4 módulos.
-  Admite versiones 1–40 y niveles de corrección L/M/Q/H.
-- `addLink` crea un área clicable invisible; combínala con texto o rectángulos.
-- Cada operación de dibujo conserva/restaura el estado gráfico y valida antes de
-  añadir contenido.
+`TipoComprobante` ofrece `FACTURA`, `BOLETA`, `NOTA_CREDITO` y `NOTA_DEBITO`;
+`TipoDocumentoIdentidad` ofrece `SIN_DOCUMENTO`, `DNI`, `CARNET_EXTRANJERIA`, `RUC` y `PASAPORTE`.
+Los montos se redondean al céntimo (`1.005` → `1.01`). `textoQRSunat()` valida el RUC, la serie,
+el número y la fecha, y lanza un error si algo es inválido.
 
-### Medir y ajustar texto
+## Errores
+
+Los errores de composición son `LayoutError`: su mensaje y su propiedad `path` indican dónde está
+el problema con una ruta que empieza en `documento`:
 
 ```js
-import { PDFDocument, measureText, layoutTextBox } from "sanpdf";
+import { PDF, LayoutError } from "sanpdf";
 
-const pdf = new PDFDocument();
-const page = pdf.addPage();
-const medida = measureText("¡Hola, España!", { size: 12 });
-console.log(medida.width); // avance horizontal, en puntos
+const doc = new PDF({ size: [200, 200], margin: 20 });
+doc.columns(100, 100);   // no caben dos columnas de 100 pt en 160 pt útiles
 
-const texto = "Un texto largo que se ajusta al ancho disponible.";
-const opciones = {
-  x: 40, y: 280, width: 300,
-  size: 12, padding: 8,
-  align: "center",
-};
-
-// Calcula sin dibujar, por ejemplo para decidir la altura de una fila.
-const calculo = layoutTextBox(texto, opciones);
-
-// Dibuja y devuelve las mismas medidas. Aquí y es el borde superior.
-const caja = page.drawTextBox(texto, opciones);
-console.log(caja.height, caja.nextY, calculo.lines);
+try {
+  doc.toBytes();
+} catch (error) {
+  if (error instanceof LayoutError) console.error(error.message);   // error.path: "documento.content.column[1]"
+  else throw error;
+}
 ```
 
-En TypeScript, usa `align: "center" as const` si guardas las opciones en una variable,
-o anótala con el tipo `TextBoxOptions`.
+Los argumentos inválidos (colores, tamaños negativos, niveles de título, opciones de `new PDF()`…)
+lanzan `TypeError` o `RangeError` en la propia llamada, con mensajes en español. Los problemas de
+maquetación se detectan al generar el documento y lanzan `LayoutError`. Un elemento más alto que la página, un
+texto con caracteres fuera de WinAnsi o con caracteres de control también lanzan un error en lugar
+de generar un PDF incorrecto.
 
-- `measureText` mide una línea; usa `layoutText` para medir texto con saltos.
-- `layoutText` calcula líneas con posiciones relativas. `layoutTextBox` añade
-  posición absoluta, padding y alineación vertical.
-- En `drawTextBox`, `y` indica el borde superior y `nextY` devuelve el borde inferior.
-- `align` admite `left`, `center` y `right`.
-- `verticalAlign` admite `top`, `middle` y `bottom` cuando especificas `height`.
-- `padding` puede ser un número o un objeto con `top`, `right`, `bottom` y `left`.
-- Una altura fija insuficiente produce un error antes de dibujar; no se recorta
-  el texto ni se reduce automáticamente su tamaño.
-
-### Párrafos entre páginas
+## Ejemplo completo: factura
 
 ```js
-import { PDFDocument, PageLayout, StandardFonts } from "sanpdf";
+import { PDF, TipoComprobante, TipoDocumentoIdentidad, formatearMonto, montoEnLetras, mm, textoQRSunat } from "sanpdf";
 
-const informe = new PDFDocument();
-const flujo = new PageLayout(informe, { margins: 48 });
+const emisor = { ruc: "20131312955", nombre: "Empresa Ejemplo S.A.C.", direccion: "Av. Los Álamos 123, Lima" };
+const cliente = { dni: "12345678", nombre: "María López Torres", direccion: "Jr. Las Flores 456, Lima" };
+const items = [
+  { descripcion: "Cable HDMI 2 m", cantidad: 2, precio: 20 },
+  { descripcion: "Mouse inalámbrico", cantidad: 1, precio: 35 },
+  { descripcion: "Teclado mecánico", cantidad: 1, precio: 90 },
+];
 
-flujo.paragraph("Título del informe", {
-  font: StandardFonts.HelveticaBold, size: 18,
-  keepTogether: true, spaceAfter: 16,
+const total = items.reduce((suma, item) => suma + item.cantidad * item.precio, 0);
+const igv = Math.round(total / 1.18 * 0.18 * 100) / 100;
+const azul = "#1F4788";
+
+const doc = new PDF({
+  title: "Factura F001-00000001",
+  author: emisor.nombre,
+  size: "A4",
+  margin: mm(15),
+  fontSize: 10,
 });
 
-const fragmentos = flujo.paragraph("Contenido muy extenso...", {
-  size: 12, lineHeight: 16, spaceAfter: 12,
-});
+// Encabezado repetido y pie con numeración.
+const [marca, comprobante] = doc.header().columns("*", 170);
+marca.text(emisor.nombre).fontSize(16).bold().color(azul);
+marca.text(`${emisor.direccion}\nRUC ${emisor.ruc}`).fontSize(9).color("#555555");
+comprobante.text(`FACTURA ELECTRÓNICA\nF001-00000001`).bold().alignCenter().padding(8).border(azul, 1);
+doc.footer().pageNumber("Página {page} de {pages}").fontSize(8).alignCenter().color("#777777");
 
-// Cada fragmento expone su página y las posiciones calculadas de sus líneas.
-console.log(fragmentos);
-const bytes = informe.toBytes();
+// Datos del cliente.
+doc.gap(14);
+doc.heading("Datos del cliente", 3).color(azul).bookmark();
+const [datos, fecha] = doc.columns("*", 170);
+datos.gap(3);
+datos.text(["Cliente: ", { text: cliente.nombre, style: { bold: true } }]);
+datos.text(`DNI: ${cliente.dni}\nDirección: ${cliente.direccion}`);
+fecha.text("Fecha de emisión: 26/09/2026\nMoneda: Soles").alignRight();
+
+// Detalle: la cabecera se repite si la tabla ocupa varias páginas.
+const tabla = doc.table("Descripción", "Cant.", "P. unit.", "Importe")
+  .widths("*", 50, 80, 90)
+  .alignColumns("left", "center", "right", "right")
+  .stripedRows()
+  .headerFill(azul).headerStyle({ color: "#FFFFFF" });
+for (const item of items) {
+  tabla.row(item.descripcion, item.cantidad, formatearMonto(item.precio), formatearMonto(item.cantidad * item.precio));
+}
+tabla
+  .footerRow({ text: "IGV (18%)", colSpan: 3 }, formatearMonto(igv))
+  .footerRow({ text: "TOTAL", colSpan: 3 }, formatearMonto(total))
+  .footerStyle({ color: azul });
+
+// Leyenda con el monto en letras, QR de SUNAT y firma.
+doc.text(["SON: ", { text: montoEnLetras(total), style: { bold: true } }]).keepTogether();
+const [notas, qr] = doc.columns("*", 100);
+notas.gap(6);
+notas.text("Representación impresa de la factura electrónica. Consulta su validez en el portal de SUNAT.")
+  .fontSize(8).color("#555555");
+notas.text("Gracias por su compra.").bold();
+qr.qr(textoQRSunat({
+  rucEmisor: emisor.ruc,
+  tipoComprobante: TipoComprobante.FACTURA,
+  serie: "F001",
+  numero: 1,
+  igv,
+  total,
+  fechaEmision: "2026-09-26",
+  tipoDocumentoAdquirente: TipoDocumentoIdentidad.DNI,
+  numeroDocumentoAdquirente: cliente.dni,
+})).size(90).alignRight();
+
+await doc.save("factura.pdf");
 ```
-
-`PageLayout` crea páginas nuevas en el documento. Para dibujar bloques propios:
-
-1. Llama a `ensureSpace(alto)` para reservar espacio en la página actual o pasar a otra.
-2. Dibuja en `flujo.page`, a partir de `flujo.y`.
-3. Llama a `advance(alto)` para mover el cursor.
-
-`ensureSpace` no consume espacio; `advance` sí. `paragraph` divide el texto por
-líneas salvo que uses `keepTogether`. Los bloques indivisibles más altos que el
-área útil se rechazan. El espacio posterior se consume hasta el margen inferior
-sin crear páginas vacías.
-
-`drawText` conserva el posicionamiento manual. `drawTextBox` ajusta dentro de
-una caja, pero no crea páginas. Para paginar, usa `PageLayout.paragraph` o
-`PDF.create()`.
 
 ## Límites y compatibilidad
 
 ### Paquete y salida
 
-- Paquete ESM con JavaScript compilado y declaraciones TypeScript en `dist/`.
-  La entrada pública es `sanpdf`; no se ofrece una entrada CommonJS `require`.
-- Motor sin dependencias de ejecución ni servicios externos; salida `Uint8Array`
-  para Node.js y navegador. El JavaScript compilado tiene como objetivo ES2022.
-- Genera PDF 1.7 con tabla de referencias clásica. No declara conformidad PDF/A ni PDF/UA.
-- El documento completo se construye en memoria y su exportación es determinista.
-- Se necesita al menos una página; una página vacía sí es válida.
-- `toBytes()` crea una copia independiente y permite seguir editando/exportando.
-- La compresión FlateDecode está activada por defecto. Usa `{ compress: false }`
-  en las opciones del documento para inspeccionar su contenido sin comprimir.
+- Paquete ESM con JavaScript compilado (ES2022) y declaraciones TypeScript en `dist/`.
+  Desde CommonJS se carga con `require("sanpdf")`, que Node.js admite para módulos ESM desde las
+  versiones 20.19 y 22.12.
+- Sin dependencias de ejecución ni servicios externos; la salida es un `Uint8Array`.
+- Genera PDF 1.7. No declara conformidad PDF/A ni PDF/UA.
+- El documento completo se construye en memoria y la exportación es determinista.
+- `toBytes()` no modifica el documento: puedes seguir añadiendo contenido y exportar de nuevo.
 
 ### Medidas y colores
 
-- Todas las medidas se expresan en puntos: 72 puntos = 1 pulgada.
-- `mm()`, `cm()` e `inch()` convierten a puntos: `margin(mm(15))`.
+- Todas las medidas son puntos: 72 puntos = 1 pulgada. `mm()`, `cm()` e `inch()` convierten.
 - El origen está arriba a la izquierda; `x` crece hacia la derecha y `y` hacia abajo.
-- RGB usa componentes entre 0 y 1, no entre 0 y 255. También se aceptan colores
-  hexadecimales (`"#1F4788"`, `"#abc"`) y el conversor `hex()`.
 - Los tamaños de página deben ser positivos y no superar 14400 puntos por dimensión.
-- Los trazos y tamaños deben ser positivos; los números no pueden ser `NaN` ni infinitos.
+- Los números no pueden ser `NaN` ni infinitos; los grosores y tamaños deben ser positivos.
 
 ### Texto y fuentes
 
-Se admiten doce variantes estándar de Helvetica, Times y Courier. Las fuentes
-son sustituidas por las disponibles en el lector; todavía no se incrustan fuentes.
-El texto es seleccionable y usa WinAnsi: admite español, acentos, ñ, signos de
-apertura, euro y otros caracteres occidentales. Emojis y escrituras fuera de esa
-codificación producen un error explícito. Los metadatos usan UTF-16BE.
-
-Se normalizan acentos descompuestos a NFC y se admiten saltos LF/CRLF/CR, incluidas
-líneas vacías. Las tabulaciones deben sustituirse por espacios. El ajuste de texto
-normaliza espacios ASCII consecutivos y elimina los de los extremos de cada línea
-explícita; los espacios no separables se mantienen dentro de su palabra.
-
-Las palabras demasiado largas se dividen por carácter salvo `breakWords: false`,
-que provoca un error. También se rechaza un carácter que por sí solo no cabe.
-Las medidas son avances sin kerning, coherentes con `Tj`; no equivalen exactamente
-a la caja de tinta de los glifos.
-
-El interlineado predeterminado es `size * 1.25`. Un valor menor que los límites
-verticales de la fuente se rechaza para evitar superposiciones. `drawText`
-conserva su comportamiento propio de interlineado. No hay justificación, separación
-silábica, control automático de líneas viudas/huérfanas ni unión de un título con
-el bloque siguiente.
-
-La biblioteca no hace llamadas de red, pero el lector que abra el documento puede
-gestionar sus propios recursos de fuentes.
+- Se admiten las doce fuentes estándar de PDF (Helvetica, Times y Courier). No se incrustan:
+  el lector del PDF usa su propia versión.
+- El texto es seleccionable y usa la codificación WinAnsi: admite español, acentos, ñ, signos
+  de apertura, euro y otros caracteres occidentales. Los emojis y las escrituras fuera de esa
+  codificación producen un error explícito. Los metadatos aceptan Unicode.
+- Se normalizan los acentos descompuestos (también entre fragmentos) y se admiten saltos LF, CRLF y
+  CR. El tabulador se convierte en cuatro espacios; los demás caracteres de control se rechazan.
+  Los espacios se conservan; solo se descartan los de los saltos de línea automáticos.
+- Las palabras más anchas que la línea se dividen por carácter; un carácter que por sí solo no
+  cabe produce un error.
+- No hay justificación, separación silábica ni control de líneas viudas y huérfanas.
 
 ### Formatos de imagen
 
 - JPEG: escala de grises, RGB y CMYK de 8 bits, baseline o progresivo.
 - PNG: paleta, escala de grises, RGB, profundidades de hasta 16 bits, entrelazado y
-  transparencia (canal alfa o `tRNS`).
-- Los perfiles ICC y la gamma de los PNG se ignoran.
+  transparencia (canal alfa o `tRNS`). Los perfiles ICC y la gamma se ignoran.
+- Un máximo de 100 megapíxeles por imagen.
 
 ### Fuera del alcance actual
 
-SanPDF crea documentos nuevos. Todavía no incluye fuentes incrustadas, lectura o
-edición de PDF existentes, cifrado ni firmas digitales.
+SanPDF crea documentos nuevos. No incluye fuentes incrustadas, lectura o edición de PDF
+existentes, cifrado ni firmas digitales.
 
 ## Desarrollo
 
 ```sh
 pnpm install
-pnpm test
+pnpm test           # compila y ejecuta las pruebas
+pnpm example        # genera output/ejemplo-api.pdf
+pnpm example:carta  # genera output/carta.pdf
+pnpm preview output/carta.pdf   # renderiza el PDF a PNG con PDF.js
 ```
+
+Más comandos: `pnpm build`, `pnpm check` (tipos sin emitir) y `pnpm clean`. Usa Node.js 20.19+ y pnpm.
 
 ## Licencia
 

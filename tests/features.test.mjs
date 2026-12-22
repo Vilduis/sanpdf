@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deflateSync, inflateSync } from "node:zlib";
 import jsQR from "jsqr";
-import { PDF, PDFDocument, LayoutError, StandardFonts, hex, loadImage, mm, cm, inch, rgb } from "sanpdf";
-import { deflate, inflate } from "../dist/compression/zlib.js";
-import { encodeQR } from "../dist/barcodes/QRCode.js";
+import { PDF, LayoutError, hex, mm, cm, inch, rgb } from "sanpdf";
+import { deflate, inflate, encodeQR } from "./helpers/internal.mjs";
 import { encodePNG } from "./helpers/png.mjs";
 import { decodeMatrix } from "./helpers/qr.mjs";
 import { renderPage, withPDF } from "./helpers/reader.mjs";
@@ -42,8 +41,8 @@ test("compresión: deflate/inflate propios son compatibles con zlib en ambos sen
 
 test("compresión: activada por defecto, desactivable y legible", async () => {
   const build = compress => {
-    const doc = new PDFDocument({ compress });
-    doc.addPage().drawText("Texto comprimido ".repeat(20), { x: 20, y: 40, size: 6 });
+    const doc = new PDF({ compress });
+    doc.text("Texto comprimido ".repeat(20)).fontSize(6);
     return doc.toBytes();
   };
   const compressed = build(undefined);
@@ -64,44 +63,37 @@ test("colores hexadecimales y unidades", async () => {
   assert.equal(mm(25.4), 72);
   assert.equal(cm(2.54), 72);
   assert.equal(inch(2), 144);
-  const doc = new PDFDocument();
-  doc.addPage([200, 200]).drawRectangle({ x: mm(10), y: 20, width: 100, height: 100, fillColor: "#1F4788" });
+  const doc = new PDF({ size: [200, 200], margin: 0 });
+  doc.at(mm(10), 20).box(100, 100).fill("#1F4788");
   const { pixel } = await renderPage(doc.toBytes());
   assert.ok(near(pixel(80, 70), [31, 71, 136], 3), `color ${pixel(80, 70)}`);
-  const invalid = PDF.create().page(page => page.content().text("x").color("#zz0000"));
-  assert.throws(() => invalid.toBytes(), error => error instanceof LayoutError && /hexadecimal/.test(error.message));
+  assert.throws(() => new PDF().text("x").color("#zz0000"), /hexadecimal/);
 });
 
 // ---------------------------------------------------------------- Texto enriquecido
 
 test("texto mezclado: fragmentos con negrita, cursiva y color en una misma línea", async () => {
-  const document = PDF.create().page(page => {
-    page.size([400, 200]).margin(20);
-    page.content().column(column => {
-      column.text(["El ", { text: "total", style: { bold: true } }, " es ", { text: "S/ 118.00", style: { color: "#C00000", italic: true } }, "."]);
-      column.text("Nota en cursiva").italic();
-      column.text("Negrita y cursiva").bold().italic().font(StandardFonts.TimesRoman);
-    });
-  });
-  const items = await textItems(document.toBytes());
+  const doc = new PDF({ size: [400, 200], margin: 20 });
+  doc.text(["El ", { text: "total", style: { bold: true } }, " es ", { text: "S/ 118.00", style: { color: "#C00000", italic: true } }, "."]);
+  doc.text("Nota en cursiva").italic();
+  doc.text("Negrita y cursiva").bold().italic().font("Times-Roman");
+  const items = await textItems(doc.toBytes());
   const first = items.filter(item => Math.abs(item.transform[5] - items[0].transform[5]) < 0.01);
   assert.equal(first.map(item => item.str).join(""), "El total es S/ 118.00.");
   assert.equal(new Set(first.map(item => item.fontName)).size, 3, "normal, negrita y cursiva");
   for (let i = 1; i < first.length; i++) {
     assert.ok(Math.abs(first[i - 1].transform[4] + first[i - 1].width - first[i].transform[4]) < 0.01, "fragmentos contiguos");
   }
-  const source = latin1(document.toBytes());
+  const source = latin1(doc.toBytes());
   for (const font of ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Times-BoldItalic"]) {
     assert.ok(source.includes(`/BaseFont /${font}\n`), `usa ${font}`);
   }
 });
 
 test("texto mezclado: una palabra con dos estilos no se corta al ajustar líneas", async () => {
-  const document = PDF.create().page(page => {
-    page.size([150, 300]).margin(10);
-    page.content().text(["uno dos tres cuatro ", "super", { text: "negrita", style: { bold: true } }, " cinco seis siete"]);
-  });
-  const items = await textItems(document.toBytes());
+  const doc = new PDF({ size: [150, 300], margin: 10 });
+  doc.text(["uno dos tres cuatro ", "super", { text: "negrita", style: { bold: true } }, " cinco seis siete"]);
+  const items = await textItems(doc.toBytes());
   const superItem = items.find(item => item.str.endsWith("super"));
   const bold = items.find(item => item.str.startsWith("negrita"));
   assert.equal(superItem.transform[5], bold.transform[5]);
@@ -109,56 +101,40 @@ test("texto mezclado: una palabra con dos estilos no se corta al ajustar líneas
 });
 
 test("texto mezclado: el tamaño se define por párrafo y los errores lo explican", () => {
-  const document = PDF.create().page(page => page.content().text(["a", { text: "b", style: { fontSize: 30 } }]));
-  assert.throws(() => document.toBytes(), error => error instanceof LayoutError && /fragmentos solo cambian/.test(error.message));
-  const cells = PDF.create().page(page => page.content().table(table => {
-    table.columns(["*"]).row([{ text: ["Precio ", { text: "final", style: { bold: true } }] }]);
-  }));
-  assert.equal(cells.toDocument().pageCount, 1);
+  assert.throws(() => new PDF().text(["a", { text: "b", style: { fontSize: 30 } }]), /fragmentos solo cambian/);
+  const cells = new PDF();
+  cells.table().widths("*").row({ text: ["Precio ", { text: "final", style: { bold: true } }] });
+  assert.equal(cells.pageCount, 1);
 });
 
 // ---------------------------------------------------------------- Enlaces y marcadores
 
-test("enlaces: bloques, fragmentos y enlaces de bajo nivel", async () => {
-  const document = PDF.create().page(page => {
-    page.size([300, 200]).margin(20);
-    page.content().column(column => {
-      column.text("Sitio web").link("https://example.com/tienda");
-      column.text(["Escríbenos a ", { text: "ventas@example.com", link: "mailto:ventas@example.com" }]);
-    });
-  });
-  await withPDF(document.toBytes(), async reader => {
+test("enlaces: bloques y fragmentos", async () => {
+  const doc = new PDF({ size: [300, 200], margin: 20 });
+  doc.text("Sitio web").link("https://example.com/tienda");
+  doc.text(["Escríbenos a ", { text: "ventas@example.com", link: "mailto:ventas@example.com" }]);
+  doc.text("Año").link("https://example.com/año");
+  await withPDF(doc.toBytes(), async reader => {
     const annotations = await (await reader.getPage(1)).getAnnotations();
     const links = annotations.filter(annotation => annotation.subtype === "Link");
-    assert.equal(links.length, 2);
+    assert.equal(links.length, 3);
     assert.equal(links[0].url, "https://example.com/tienda");
     assert.match(links[1].url ?? links[1].unsafeUrl, /^mailto:ventas@example\.com/);
+    assert.equal(links[2].url, "https://example.com/a%C3%B1o");
     const [x1, y1, x2, y2] = links[0].rect;
     assert.ok(x1 >= 20 && x2 <= 280 && y1 >= 0 && y2 <= 200 && x2 > x1 && y2 > y1);
   });
-  const doc = new PDFDocument();
-  doc.addPage().addLink({ x: 10, y: 10, width: 50, height: 20, url: "https://example.com/año" });
   assert.match(latin1(doc.toBytes()), /\/URI </);
-  await withPDF(doc.toBytes(), async reader => {
-    const [link] = await (await reader.getPage(1)).getAnnotations();
-    assert.equal(link.url, "https://example.com/a%C3%B1o");
-  });
-  assert.throws(() => doc.addPage().addLink({ x: 0, y: 0, width: 1, height: 1, url: "example.com" }), /esquema/);
-  const invalid = PDF.create().page(page => page.content().text("x").link("sin-esquema"));
-  assert.throws(() => invalid.toBytes(), error => error instanceof LayoutError && /esquema/.test(error.message));
+  assert.throws(() => new PDF().text("x").link("sin-esquema"), /esquema/);
 });
 
 test("marcadores: apuntan a la página donde termina cada título", async () => {
-  const document = PDF.create().page(page => {
-    page.size([300, 300]).margin(20);
-    page.content().column(column => {
-      column.text("Introducción").bold().bookmark();
-      column.text("Texto largo\n".repeat(30));
-      column.text("Capítulo 2").bold().bookmark("Capítulo 2: Resultados");
-      column.text("Fin");
-    });
-  });
-  await withPDF(document.toBytes(), async reader => {
+  const doc = new PDF({ size: [300, 300], margin: 20 });
+  doc.text("Introducción").bold().bookmark();
+  doc.text("Texto largo\n".repeat(30));
+  doc.text("Capítulo 2").bold().bookmark("Capítulo 2: Resultados");
+  doc.text("Fin");
+  await withPDF(doc.toBytes(), async reader => {
     const outline = await reader.getOutline();
     assert.deepEqual(outline.map(item => item.title), ["Introducción", "Capítulo 2: Resultados"]);
     const pages = await Promise.all(outline.map(item => reader.getPageIndex(item.dest[0])));
@@ -167,27 +143,20 @@ test("marcadores: apuntan a la página donde termina cada título", async () => 
     const { items } = await (await reader.getPage(pages[1] + 1)).getTextContent();
     assert.ok(items.some(item => item.str === "Capítulo 2"));
   });
-  const header = PDF.create().page(page => page.header().text("Título").bookmark());
+  const header = new PDF();
+  header.header().text("Título").bookmark();
   assert.throws(() => header.toBytes(), /bookmark\(\) no se admite/);
 });
 
 // ---------------------------------------------------------------- Imágenes
 
-test("imágenes: JPEG con proporción, alineación y datos sin recomprimir", async () => {
-  const image = loadImage(jpeg);
-  assert.equal(image.width, 32);
-  assert.equal(image.height, 16);
-  const document = PDF.create().page(page => {
-    page.size([300, 300]).margin(20);
-    page.content().column(column => {
-      column.image(jpeg).width(200).alignCenter();
-      column.image(image).height(20).alignRight();
-      column.image(image);
-    });
-  });
-  const bytes = document.toBytes();
+test("imágenes: JPEG con proporción, alineación, datos sin recomprimir", async () => {
+  const doc = new PDF({ size: [300, 300], margin: 20 });
+  doc.image(jpeg).width(200).alignCenter();
+  doc.image(jpeg).height(20).alignRight();
+  doc.image(jpeg);
+  const bytes = doc.toBytes();
   assert.match(latin1(bytes), /\/Filter \/DCTDecode/);
-  assert.equal(latin1(bytes).split("/Subtype /Image").length - 1, 2, "misma PDFImage reutilizada, bytes directos aparte");
   const { pixel } = await renderPage(bytes);
   // Primera imagen: 200 × 100 centrada en x = 50–250, y = 20–120.
   assert.ok(near(pixel(90, 70), [230, 20, 20]), `rojo ${pixel(90, 70)}`);
@@ -224,11 +193,10 @@ test("imágenes: PNG en todas sus variantes de color, profundidad, alfa y entrel
     rgba8: [[255, 0, 0], [0, 255, 0]], rgba16: [[255, 0, 0], [0, 255, 0]], grayAlpha: [[0, 0, 0], [0, 255, 0]],
     interlaced: [[255, 0, 0], [0, 0, 255]], interlacedAlpha: [[0, 0, 0], [0, 255, 0]],
   };
-  const doc = new PDFDocument();
-  const page = doc.addPage([200, 60 * Object.keys(variants).length]);
+  const doc = new PDF({ size: [200, 60 * Object.keys(variants).length], margin: 0 });
   Object.values(variants).forEach((bytes, index) => {
-    page.drawRectangle({ x: 0, y: index * 60, width: 200, height: 60, fillColor: rgb(0, 1, 0) });
-    page.drawImage(bytes, { x: 20, y: index * 60 + 5, width: 160 });
+    doc.at(0, index * 60).box(200, 60).fill(rgb(0, 1, 0));
+    doc.at(20, index * 60 + 5).image(bytes).width(160);
   });
   assert.match(latin1(doc.toBytes()), /\/SMask/);
   const { pixel } = await renderPage(doc.toBytes());
@@ -240,18 +208,17 @@ test("imágenes: PNG en todas sus variantes de color, profundidad, alfa y entrel
 });
 
 test("imágenes: errores claros y límites de ancho", () => {
-  assert.throws(() => loadImage(new Uint8Array([1, 2, 3])), /JPEG o PNG/);
+  assert.throws(() => new PDF().image(new Uint8Array([1, 2, 3])), /JPEG o PNG/);
   const png = encodePNG({ width: 2, height: 2, colorType: 2, sample: () => [1, 2, 3] });
   const damaged = png.slice();
   damaged[20] ^= 1;
-  assert.throws(() => loadImage(damaged), /suma de verificación del bloque IHDR/);
-  assert.throws(() => loadImage(jpeg.subarray(0, 40)), /JPEG dañado/);
-  const wide = PDF.create().page(page => { page.size([200, 200]).margin(20); page.content().image(jpeg).width(500); });
-  assert.throws(() => wide.toBytes(), error => error instanceof LayoutError && /necesita 500\.00 pt de ancho/.test(error.message));
+  assert.throws(() => new PDF().image(damaged), /suma de verificación del bloque IHDR/);
+  assert.throws(() => new PDF().image(jpeg.subarray(0, 40)), /JPEG dañado/);
   // Sin tamaño, una imagen grande se reduce al ancho disponible.
   const big = encodePNG({ width: 1000, height: 500, colorType: 0, sample: () => [0] });
-  const fitted = PDF.create().page(page => { page.size([300, 400]).margin(50); page.content().image(big); });
-  assert.equal(fitted.toDocument().pageCount, 1);
+  const fitted = new PDF({ size: [300, 400], margin: 50 });
+  fitted.image(big);
+  assert.equal(fitted.pageCount, 1);
 });
 
 // ---------------------------------------------------------------- Códigos QR
@@ -274,37 +241,30 @@ test("QR: el codificador produce códigos legibles en todas las versiones y nive
 
 test("QR: se dibuja en el PDF y se lee desde la página renderizada", async () => {
   const content = "20123456789|01|F001|00000123|18.00|118.00|2026-09-27|6|20100070970|";
-  const document = PDF.create().page(page => {
-    page.size([300, 300]).margin(20);
-    page.content().column(column => {
-      column.text("Representación impresa").alignCenter();
-      column.qrCode(content).size(150).alignCenter().errorCorrection("Q");
-    });
-  });
-  const image = await renderPage(document.toBytes(), 1, 3);
+  const doc = new PDF({ size: [300, 300], margin: 20 });
+  doc.text("Representación impresa").alignCenter();
+  doc.qr(content).size(150).alignCenter().errorCorrection("Q");
+  const image = await renderPage(doc.toBytes(), 1, 3);
   assert.equal(jsQR(image.data, image.width, image.height)?.data, content);
-  const tooBig = PDF.create().page(page => { page.size([200, 200]); page.content().qrCode("x").size(300); });
+  const tooBig = new PDF({ size: [200, 200] });
+  tooBig.qr("x").size(300);
   assert.throws(() => tooBig.toBytes(), /código QR necesita/);
-  const doc = new PDFDocument();
-  doc.addPage([120, 120]).drawQRCode("https://example.com", { x: 10, y: 10, size: 100, color: "#003366" });
-  const lowLevel = await renderPage(doc.toBytes(), 1, 4);
+  const placed = new PDF({ size: [120, 120], margin: 0 });
+  placed.at(10, 10).qr("https://example.com").size(100).color("#003366");
+  const lowLevel = await renderPage(placed.toBytes(), 1, 4);
   assert.equal(jsQR(lowLevel.data, lowLevel.width, lowLevel.height)?.data, "https://example.com");
 });
 
 // ---------------------------------------------------------------- Separadores y espacios
 
 test("separador y espacio: ocupan su altura y el espacio se omite al inicio de página", async () => {
-  const document = PDF.create({ compress: false }).page(page => {
-    page.size([300, 300]).margin(20);
-    page.content().column(column => {
-      column.gap(0);
-      column.text("Arriba");
-      column.space(50);
-      column.divider().color("#FF0000").thickness(4);
-      column.text("Abajo");
-    });
-  });
-  const bytes = document.toBytes();
+  const doc = new PDF({ compress: false, size: [300, 300], margin: 20 });
+  doc.gap(0);
+  doc.text("Arriba");
+  doc.space(50);
+  doc.divider().color("#FF0000").thickness(4);
+  doc.text("Abajo");
+  const bytes = doc.toBytes();
   assert.match(latin1(bytes), /1 0 0 RG\n4 w\n20 [\d.]+ m\n280 [\d.]+ l\nS/);
   const items = await textItems(bytes);
   const [top, bottom] = ["Arriba", "Abajo"].map(text => items.find(item => item.str === text).transform[5]);
@@ -313,32 +273,26 @@ test("separador y espacio: ocupan su altura y el espacio se omite al inicio de p
   const { pixel } = await renderPage(bytes);
   const lineY = 20 + 13.872 + 50 + 2;
   assert.ok(near(pixel(150, lineY), [255, 0, 0], 10), `línea ${pixel(150, lineY)}`);
-  const leading = PDF.create().page(page => {
-    page.size([300, 300]).margin(20);
-    page.content().column(column => { column.space(80); column.text("Primero"); });
-  });
+  const leading = new PDF({ size: [300, 300], margin: 20 });
+  leading.space(80);
+  leading.text("Primero");
   const [first] = await textItems(leading.toBytes());
   assert.ok(first.transform[5] > 300 - 20 - 20, "al inicio de página el espacio se omite");
 });
 
 // ---------------------------------------------------------------- Tablas
 
+
 test("tablas: una fila más alta que la página se divide y repite la cabecera", async () => {
   const lines = Array.from({ length: 40 }, (_, index) => `Detalle-${String(index + 1).padStart(2, "0")}`);
-  const document = PDF.create().page(page => {
-    page.size([300, 260]).margin(20);
-    page.content().column(column => {
-      column.text("Informe");
-      column.table(table => {
-        table.columns(["*", 80]).header(["Descripción", "Importe"]);
-        table.row(["Fila corta", "S/ 1.00"]);
-        table.row([lines.join("\n"), "S/ 2.00"]);
-        table.row(["Última", "S/ 3.00"]);
-      });
-    });
-  });
+  const doc = new PDF({ size: [300, 260], margin: 20 });
+  doc.text("Informe");
+  doc.table("Descripción", "Importe").widths("*", 80)
+    .row("Fila corta", "S/ 1.00")
+    .row(lines.join("\n"), "S/ 2.00")
+    .row("Última", "S/ 3.00");
   const pages = [];
-  await withPDF(document.toBytes(), async reader => {
+  await withPDF(doc.toBytes(), async reader => {
     for (let number = 1; number <= reader.numPages; number++) {
       const { items } = await (await reader.getPage(number)).getTextContent();
       pages.push(items.map(item => item.str).join(" "));

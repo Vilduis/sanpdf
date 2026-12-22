@@ -1,58 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { PDFDocument, PageSizes, StandardFonts, rgb } from "sanpdf";
+import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { PDF, LayoutError, rgb } from "sanpdf";
+import { StandardFonts, layoutText } from "./helpers/internal.mjs";
+import { withPDF } from "./helpers/reader.mjs";
 
-const require = createRequire(import.meta.url);
-const standardFontDataUrl = join(dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts").replaceAll("\\", "/") + "/";
-
-async function readPDF(bytes, callback) {
-  const task = getDocument({ data: bytes.slice(), standardFontDataUrl, stopAtErrors: true });
-  try {
-    const pdf = await task.promise;
-    return await callback(pdf);
-  } finally {
-    await task.destroy();
-  }
-}
+const A4 = [595.275591, 841.889764];
 
 test("lector independiente: páginas, fuentes, acentos, metadatos y coordenadas", async () => {
-  const doc = new PDFDocument({ title: "Informe español 📄", author: "José Muñoz" });
-  const page = doc.addPage();
+  const doc = new PDF({ title: "Informe español 📄", author: "José Muñoz" });
   const text = "¡Hola! ¿Qué tal? áéíóú ü ñ Ñ € — “PDF” (texto) \\";
-  page.drawText(text, { x: 40, y: 60, size: 16 });
-  page.drawText("Cafe\u0301\r\nSegunda línea", {
-    x: 40, y: 100, size: 12, lineHeight: 20, font: StandardFonts.HelveticaBold,
-  });
-  doc.addPage(PageSizes.Letter).drawText("Página dos", {
-    x: 30, y: 50, font: StandardFonts.Courier,
-  });
-  await readPDF(doc.toBytes(), async (pdf) => {
+  doc.at(40, 60).text(text).fontSize(16);
+  doc.at(40, 100).text("Cafe\u0301\r\nSegunda línea").lineHeight(20).font("Helvetica-Bold");
+  doc.pageBreak();
+  doc.text("Página dos").font("Courier");
+  await withPDF(doc.toBytes(), async (pdf) => {
     assert.equal(pdf.numPages, 2);
     const metadata = await pdf.getMetadata();
     assert.equal(metadata.info.Title, "Informe español 📄");
     assert.equal(metadata.info.Author, "José Muñoz");
     assert.equal(metadata.info.PDFFormatVersion, "1.7");
     const first = await pdf.getPage(1);
-    assert.deepEqual(first.view, [0, 0, ...PageSizes.A4]);
+    assert.deepEqual(first.view, [0, 0, ...A4]);
     const content = await first.getTextContent();
     const items = content.items.filter((item) => "str" in item && item.str.length);
     assert.deepEqual(items.map((item) => item.str), [text, "Café", "Segunda línea"]);
-    assert.equal(items[0].transform[4], 40);
-    assert.ok(Math.abs(items[0].transform[5] - (PageSizes.A4[1] - 60)) < 0.000001);
+    assert.ok(Math.abs(items[0].transform[4] - 40) < 1, "x del borde izquierdo (más el hueco lateral del glifo)");
+    // y es el borde superior del texto: la línea base queda un ascenso más abajo.
+    const ascent = layoutText(text, { width: 14400, size: 16 }).ascent;
+    assert.ok(Math.abs(items[0].transform[5] - (A4[1] - 60 - ascent)) < 0.000001);
     assert.ok(Math.abs(items[1].transform[5] - items[2].transform[5] - 20) < 0.000001);
     const second = await pdf.getPage(2);
-    assert.deepEqual(second.view, [0, 0, 612, 792]);
     assert.equal((await second.getTextContent()).items.map((item) => item.str ?? "").join(""), "Página dos");
+  });
+  await withPDF(new PDF({ size: "Letter" }).toBytes(), async (pdf) => {
+    assert.deepEqual((await pdf.getPage(1)).view, [0, 0, 612, 792]);
   });
 });
 
 test("xref y longitudes de streams apuntan a bytes exactos", () => {
-  const doc = new PDFDocument({ title: "ñ漢字" });
+  const doc = new PDF({ title: "ñ漢字" });
   for (let index = 0; index < 12; index++) {
-    doc.addPage().drawText(`Página ${index + 1}: acción`, { x: 20, y: 30 });
+    if (index) doc.pageBreak();
+    doc.text(`Página ${index + 1}: acción`);
   }
   const bytes = doc.toBytes();
   const source = Buffer.from(bytes).toString("latin1");
@@ -80,13 +70,12 @@ test("xref y longitudes de streams apuntan a bytes exactos", () => {
 });
 
 test("gráficos interpretables: relleno, borde, línea y estado aislado", async () => {
-  const doc = new PDFDocument();
-  doc.addPage([300, 400])
-    .drawRectangle({ x: 20, y: 30, width: 100, height: 50, fillColor: rgb(1, 0, 0) })
-    .drawRectangle({ x: 140, y: 30, width: 100, height: 50, borderColor: rgb(0, 0, 1) })
-    .drawRectangle({ x: 20, y: 100, width: 100, height: 50, fillColor: rgb(0, 1, 0), borderColor: rgb(0, 0, 0) })
-    .drawLine({ start: { x: 20, y: 170 }, end: { x: 240, y: 170 }, width: 2 });
-  await readPDF(doc.toBytes(), async (pdf) => {
+  const doc = new PDF({ size: [300, 400], margin: 0 });
+  doc.at(20, 30).box(100, 50).fill(rgb(1, 0, 0));
+  doc.at(140, 30).box(100, 50).border(rgb(0, 0, 1));
+  doc.at(20, 100).box(100, 50).fill(rgb(0, 1, 0)).border(rgb(0, 0, 0));
+  doc.at(20, 170).line(240, 170).thickness(2);
+  await withPDF(doc.toBytes(), async (pdf) => {
     const page = await pdf.getPage(1);
     const operators = await page.getOperatorList();
     assert.equal(operators.fnArray.filter((op) => op === OPS.save).length, 4);
@@ -97,12 +86,11 @@ test("gráficos interpretables: relleno, borde, línea y estado aislado", async 
 });
 
 test("las doce variantes estándar admiten texto español", async () => {
-  const doc = new PDFDocument();
-  const page = doc.addPage();
+  const doc = new PDF({ margin: 0 });
   Object.values(StandardFonts).forEach((font, index) => {
-    page.drawText(`España ${font}`, { x: 30, y: 30 + 25 * index, font });
+    doc.at(30, 30 + 25 * index).text(`España ${font}`).font(font);
   });
-  await readPDF(doc.toBytes(), async (pdf) => {
+  await withPDF(doc.toBytes(), async (pdf) => {
     const content = await (await pdf.getPage(1)).getTextContent();
     // Un lector puede fragmentar una línea en varios elementos, especialmente con Courier.
     const lines = new Map();
@@ -115,46 +103,46 @@ test("las doce variantes estándar admiten texto español", async () => {
   });
 });
 
-test("errores claros y operaciones fallidas sin contenido parcial", () => {
-  const doc = new PDFDocument();
-  assert.throws(() => doc.toBytes(), /al menos una página/);
+test("errores claros y repetibles sin contenido parcial", () => {
   for (const size of [[0, 100], [-1, 100], [Infinity, 100], [100, NaN], [15000, 100]]) {
-    assert.throws(() => doc.addPage(size), RangeError);
+    assert.throws(() => new PDF({ size }), RangeError);
   }
-  assert.equal(doc.pageCount, 0);
-  const page = doc.addPage();
-  const before = doc.toBytes();
-  assert.throws(() => page.drawText("Correcto\n😀", { x: 10, y: 20 }), /U\+1F600/);
-  assert.throws(() => page.drawText("字", { x: 10, y: 20 }), /WinAnsi/);
-  assert.throws(() => page.drawText("a\tb", { x: 10, y: 20 }), /U\+0009/);
-  assert.throws(() => page.drawText("hola", { x: NaN, y: 20 }), RangeError);
-  assert.throws(() => page.drawText("hola", { x: 10, y: 20, size: 0 }), RangeError);
-  assert.throws(() => page.drawText("hola", { x: 10, y: 20, font: "Inventada" }), /Fuente/);
-  assert.throws(() => page.drawLine({ start: { x: 0, y: 0 }, end: { x: Infinity, y: 10 } }), RangeError);
-  assert.throws(() => page.drawRectangle({ x: 0, y: 0, width: -1, height: 10 }), RangeError);
+  const fails = (build, pattern) => {
+    const doc = new PDF();
+    build(doc);
+    assert.throws(() => doc.toBytes(), pattern);
+    // El fallo se repite igual y no deja el documento a medias.
+    assert.throws(() => doc.toBytes(), pattern);
+  };
+  fails(doc => doc.text("Correcto\n😀"), /U\+1F600/);
+  fails(doc => doc.text("字"), /«字» \(U\+5B57\) no se puede mostrar con las fuentes estándar/);
+  fails(doc => doc.text("a\u0007b"), /Carácter de control U\+0007 no admitido\./);
+  assert.throws(() => new PDF().at(NaN, 20), RangeError);
+  assert.throws(() => new PDF().text("hola").fontSize(0), /mayor que cero/);
+  assert.throws(() => new PDF().text("hola").font("Inventada"), /Fuente/);
+  assert.throws(() => new PDF().at(0, 0).line(Infinity, 10), /finito/);
+  assert.throws(() => new PDF().at(0, 0).box(-1, 10), /mayor que cero/);
+  assert.throws(() => new PDF().text("hola").color({ r: 2, g: 0, b: 0 }), /entre 0 y 1/);
   assert.throws(() => rgb(256, 0, 0), RangeError);
-  assert.throws(() => page.drawText("hola", { x: 0, y: 0, color: { r: 2, g: 0, b: 0 } }), RangeError);
-  assert.deepEqual(doc.toBytes(), before);
-  const invalidMetadata = new PDFDocument({ title: "\ud800" });
-  invalidMetadata.addPage();
+  const invalidMetadata = new PDF({ title: "\ud800" });
   assert.throws(() => invalidMetadata.toBytes(), /Unicode inválido/);
 });
 
-test("exportación determinista, snapshots independientes y páginas vacías válidas", async () => {
-  const doc = new PDFDocument();
-  const page = doc.addPage();
+test("exportación determinista, bytes independientes y páginas vacías válidas", async () => {
+  const doc = new PDF();
   const empty = doc.toBytes();
   assert.deepEqual(doc.toBytes(), empty);
-  await readPDF(empty, async (pdf) => {
+  await withPDF(empty, async (pdf) => {
     assert.equal(pdf.numPages, 1);
     assert.deepEqual((await (await pdf.getPage(1)).getTextContent()).items, []);
   });
-  page.drawText("Después", { x: 20, y: 30 });
+  doc.text("Después");
   const populated = doc.toBytes();
   assert.notDeepEqual(populated, empty);
   assert.deepEqual(doc.toBytes(), populated);
   populated.fill(0);
   assert.notEqual(doc.toBytes()[0], 0);
-  doc.addPage();
-  await readPDF(doc.toBytes(), async (pdf) => assert.equal(pdf.numPages, 2));
+  doc.pageBreak();
+  doc.text("Otra página");
+  await withPDF(doc.toBytes(), async (pdf) => assert.equal(pdf.numPages, 2));
 });

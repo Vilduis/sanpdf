@@ -1,127 +1,60 @@
-import type { QRErrorCorrection } from "../barcodes/QRCode.js";
-import type { Color } from "../content/Color.js";
-import type { PageSize } from "../core/PageSizes.js";
-import type { StandardFont } from "../fonts/StandardFont.js";
-import type { PDFImage } from "../images/Image.js";
-import type { Spacing } from "../layout/TextBox.js";
-import type { TextAlignment } from "../layout/TextLayout.js";
+import type { DividerNode } from "../features/divider/divider.js";
+import type { ImageNode } from "../features/image/image.model.js";
+import type { ListNode } from "../features/list/list.model.js";
+import type { PageBreakNode } from "../features/page-break/page-break.js";
+import type { PlacedNode } from "../features/position/position.model.js";
+import type { QRCodeNode } from "../features/qr-code/qr-code.model.js";
+import type { TableNode } from "../features/table/table.model.js";
+import type { TextNode } from "../features/text/text.model.js";
+import type { TextStyle } from "../features/text/text-style.js";
+import type { PageSize } from "../core/page-sizes.js";
+import type { Spacing } from "../shared/spacing.js";
+import type { ColumnWidth } from "./engine/columns.js";
 
-export interface TextStyle {
-  readonly font?: StandardFont;
-  readonly fontSize?: number;
-  readonly bold?: boolean;
-  readonly italic?: boolean;
-  readonly color?: Color;
-  readonly align?: TextAlignment;
-  readonly lineHeight?: number;
-}
+/** Separación predeterminada entre elementos de un flujo y entre columnas. */
+export const DEFAULT_GAP = 12;
+/** Separación entre el encabezado o pie y el contenido. */
+export const SECTION_GAP = 12;
 
-/** Estilo de un fragmento dentro de un párrafo. Tamaño, interlineado y alineación son del párrafo. */
-export interface SpanStyle {
-  readonly font?: StandardFont;
-  readonly bold?: boolean;
-  readonly italic?: boolean;
-  readonly color?: Color;
-}
-
-export interface Span {
-  readonly text: string;
-  readonly style?: SpanStyle;
-  /** Dirección que se abre al hacer clic en el fragmento. */
-  readonly link?: string;
-}
-
-/** Texto simple o una lista de fragmentos: ["El ", { text: "total", style: { bold: true } }, " es…"]. */
-export type TextContent = string | readonly (string | Span)[];
-
-export function toSpans(value: TextContent): Span[] {
-  if (typeof value === "string") return [{ text: value }];
-  if (!Array.isArray(value)) throw new TypeError("El texto debe ser una cadena o una lista de fragmentos.");
-  return value.map(item => typeof item === "string" ? { text: item } : { ...item });
-}
-
-export interface BoxStyle {
-  readonly padding?: Spacing;
-  readonly background?: Color;
-  readonly border?: Color;
-}
-
-/** Los números son puntos; * reparte el espacio restante por igual. */
-export type ColumnWidth = number | "*" | { readonly weight: number };
-export interface Cell {
-  readonly text: TextContent;
-  readonly style?: TextStyle;
-  readonly colSpan?: number;
-  /** Las filas siguientes omiten las posiciones que cubre. */
-  readonly rowSpan?: number;
-}
-export type CellValue = string | Cell;
-
-export interface TextNode {
-  readonly kind: "text";
-  spans: Span[];
-  style: TextStyle;
-  box: BoxStyle;
-  keepTogether: boolean;
-  pageNumber: boolean;
-  link: string | undefined;
-  bookmark: string | undefined;
-}
+/** @internal */
 export interface ColumnNode {
   readonly kind: "column";
   children: Node[];
   gap: number;
-  style: TextStyle;
 }
+/** @internal */
 export interface RowNode {
   readonly kind: "row";
-  children: { width: ColumnWidth; node: Node }[];
-  gap: number;
-  style: TextStyle;
+  readonly children: { readonly width: ColumnWidth; readonly node: ColumnNode }[];
+  readonly gap: number;
 }
-export interface TableNode {
-  readonly kind: "table";
-  columns: ColumnWidth[];
-  header: CellValue[][];
-  rows: CellValue[][];
-  style: TextStyle;
-  headerStyle: TextStyle;
-  padding: Spacing;
-  border: Color;
-  headerBackground: Color;
-}
-export interface ImageNode {
-  readonly kind: "image";
-  readonly image: PDFImage;
-  width: number | undefined;
-  height: number | undefined;
-  align: TextAlignment;
-}
-export interface QRCodeNode {
-  readonly kind: "qr";
-  readonly content: string;
-  size: number;
-  color: Color;
-  errorCorrection: QRErrorCorrection;
-  align: TextAlignment;
-}
-export interface DividerNode {
-  readonly kind: "divider";
-  color: Color;
-  thickness: number;
-}
+/** @internal */
 interface SpaceNode {
   readonly kind: "space";
   readonly height: number;
 }
-export type Node = TextNode | ColumnNode | RowNode | TableNode | ImageNode | QRCodeNode | DividerNode | SpaceNode;
 
+/** @internal Unión de todos los elementos que puede contener el documento. */
+export type Node = TextNode | ColumnNode | RowNode | TableNode | ImageNode | QRCodeNode | DividerNode | SpaceNode
+  | PageBreakNode | ListNode | PlacedNode;
+
+/** @internal */
 export interface PageDefinition {
   size: PageSize;
+  /** true deja el lado mayor como ancho; false conserva el tamaño tal como se indicó. */
+  landscape: boolean;
   margins: Spacing;
   style: TextStyle;
   header: Node | undefined;
   content: Node | undefined;
   footer: Node | undefined;
-  sectionGap: number;
+}
+
+/** Aplica la orientación: horizontal deja el lado mayor como ancho. */
+export function orientedSize([width, height]: PageSize, landscape: boolean): PageSize {
+  return landscape ? [Math.max(width, height), Math.min(width, height)] : [width, height];
+}
+
+export function createColumnNode(): ColumnNode {
+  return { kind: "column", children: [], gap: DEFAULT_GAP };
 }

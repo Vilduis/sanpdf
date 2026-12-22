@@ -166,6 +166,9 @@ importers:
 
   .:
     devDependencies:
+      '@napi-rs/canvas':
+        specifier: ^1.0.9
+        version: 1.0.9
       jsqr:
         specifier: ^1.4.0
         version: 1.4.0
@@ -433,7 +436,6 @@ snapshots:
       '@napi-rs/canvas-linux-x64-musl': 1.0.9
       '@napi-rs/canvas-win32-arm64-msvc': 1.0.9
       '@napi-rs/canvas-win32-x64-msvc': 1.0.9
-    optional: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true

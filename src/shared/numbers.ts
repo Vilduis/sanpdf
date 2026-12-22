@@ -1,0 +1,49 @@
+export function finite(value: number, label: string): number {
+  if (typeof value !== "number") throw new TypeError(`${label} debe ser un número.`);
+  if (!Number.isFinite(value)) throw new RangeError(`${label} debe ser un número finito.`);
+  return value;
+}
+
+export function positive(value: number, label: string): number {
+  finite(value, label);
+  if (value <= 0) throw new RangeError(`${label} debe ser mayor que cero.`);
+  return value;
+}
+
+// PDF no admite notación exponencial. Se conservan hasta seis decimales.
+export function pdfNumber(value: number): string {
+  finite(value, "El número PDF");
+  if (Math.abs(value) >= 1e21) {
+    throw new RangeError("El número excede el rango admitido por el escritor PDF.");
+  }
+  return value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "").replace(/^-0$/, "0");
+}
+
+export function nonNegative(value: number, label: string): number {
+  finite(value, label);
+  if (value < 0) throw new RangeError(`${label} no puede ser negativo.`);
+  return value;
+}
+
+export function integer(value: number, label: string): number {
+  finite(value, label);
+  if (!Number.isInteger(value)) throw new RangeError(`${label} debe ser un número entero.`);
+  return value;
+}
+
+export function decimalString(value: number): string {
+  const text = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!match) return text;
+  const [, sign = "", whole = "", fraction = "", exponent = "0"] = match;
+  const digits = whole + fraction;
+  const point = whole.length + Number(exponent);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+export function formatNumber(value: number, label: string): string {
+  finite(value, label);
+  return decimalString(Number.isInteger(value) ? value : Number(value.toPrecision(15)));
+}

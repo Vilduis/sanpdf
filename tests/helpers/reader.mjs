@@ -30,3 +30,16 @@ export async function renderPage(bytes, number = 1, scale = 2) {
     } finally { reader.canvasFactory.destroy(target); }
   });
 }
+
+/** Texto, elementos y tamaño de cada página, leídos con PDF.js. */
+export async function readPages(bytes) {
+  return withPDF(bytes, async reader => {
+    const pages = [];
+    for (let number = 1; number <= reader.numPages; number++) {
+      const page = await reader.getPage(number);
+      const { items } = await page.getTextContent();
+      pages.push({ text: items.map(item => item.str).join(" "), items, width: page.view[2], height: page.view[3] });
+    }
+    return pages;
+  });
+}

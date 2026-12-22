@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ByteWriter } from "../dist/utils/ByteWriter.js";
-import { pdfNumber } from "../dist/utils/numbers.js";
-import { PDFDictionary, PDFName, PDFStream, PDFString } from "../dist/core/PDFObject.js";
-import { writeObject } from "../dist/writer/ObjectWriter.js";
+import { ByteWriter, pdfNumber, PDFDictionary, PDFName, PDFStream, PDFString, writeObject } from "./helpers/internal.mjs";
 
 test("streams binarios conservan todos los bytes y calculan Length sin Unicode", () => {
   const binary = Uint8Array.from({ length: 256 }, (_, index) => index);
