@@ -9,8 +9,6 @@ import { encodePNG } from "./helpers/png.mjs";
 import { decodeMatrix, qrVersion } from "./helpers/qr.mjs";
 import { renderPage, withPDF } from "./helpers/reader.mjs";
 
-// ---------------------------------------------------------------- Compresión
-
 test("compresión: deflate/inflate propios son compatibles con zlib en ambos sentidos", () => {
   let seed = 7;
   const random = Uint8Array.from({ length: 70000 }, () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24);
@@ -41,8 +39,6 @@ test("compresión: activada por defecto, desactivable y legible", async () => {
   assert.match((await textItems(compressed)).map(item => item.str).join(""), /Texto comprimido/);
 });
 
-// ---------------------------------------------------------------- Colores y unidades
-
 test("colores hexadecimales y unidades", async () => {
   assert.deepEqual(hex("#ff0000"), rgb(1, 0, 0));
   assert.deepEqual(hex("#0F0"), rgb(0, 1, 0));
@@ -57,8 +53,6 @@ test("colores hexadecimales y unidades", async () => {
   assert.ok(near(pixel(80, 70), [31, 71, 136], 3), `color ${pixel(80, 70)}`);
   assert.throws(() => new PDF().text("x").color("#zz0000"), /hexadecimal/);
 });
-
-// ---------------------------------------------------------------- Texto enriquecido
 
 test("texto mezclado: fragmentos con negrita, cursiva y color en una misma línea", async () => {
   const doc = new PDF({ size: [400, 200], margin: 20 });
@@ -94,8 +88,6 @@ test("texto mezclado: el tamaño se define por párrafo y los errores lo explica
   cells.table().widths("*").row({ text: ["Precio ", { text: "final", style: { bold: true } }] });
   assert.equal(cells.pageCount, 1);
 });
-
-// ---------------------------------------------------------------- Enlaces y marcadores
 
 test("enlaces: bloques y fragmentos", async () => {
   const doc = new PDF({ size: [300, 200], margin: 20 });
@@ -135,8 +127,6 @@ test("marcadores: apuntan a la página donde termina cada título", async () => 
   header.header().text("Título").bookmark();
   assert.throws(() => header.toBytes(), /bookmark\(\) no se admite/);
 });
-
-// ---------------------------------------------------------------- Imágenes
 
 test("imágenes: JPEG con proporción, alineación, datos sin recomprimir", async () => {
   const doc = new PDF({ size: [300, 300], margin: 20 });
@@ -209,8 +199,6 @@ test("imágenes: errores claros y límites de ancho", () => {
   assert.equal(fitted.pageCount, 1);
 });
 
-// ---------------------------------------------------------------- Códigos QR
-
 test("QR: el codificador produce códigos legibles en todas las versiones y niveles", () => {
   for (const level of ["L", "M", "Q", "H"]) {
     for (const text of ["1", "0123456789012345", "HOLA MUNDO $%*+-./:", "https://example.com/pedido?id=128&año=2026",
@@ -243,8 +231,6 @@ test("QR: se dibuja en el PDF y se lee desde la página renderizada", async () =
   assert.equal(jsQR(lowLevel.data, lowLevel.width, lowLevel.height)?.data, "https://example.com");
 });
 
-// ---------------------------------------------------------------- Separadores y espacios
-
 test("separador y espacio: ocupan su altura y el espacio se omite al inicio de página", async () => {
   const doc = new PDF({ compress: false, size: [300, 300], margin: 20 });
   doc.gap(0);
@@ -267,9 +253,6 @@ test("separador y espacio: ocupan su altura y el espacio se omite al inicio de p
   const [first] = await textItems(leading.toBytes());
   assert.ok(first.transform[5] > 300 - 20 - 20, "al inicio de página el espacio se omite");
 });
-
-// ---------------------------------------------------------------- Tablas
-
 
 test("tablas: una fila más alta que la página se divide y repite la cabecera", async () => {
   const lines = Array.from({ length: 40 }, (_, index) => `Detalle-${String(index + 1).padStart(2, "0")}`);
