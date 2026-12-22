@@ -1,1 +1,1 @@
-export type { ImageBuilder } from "./image.builder.js";
+export type { AlignedImageBuilder, ImageBuilder } from "./image.builder.js";

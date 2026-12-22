@@ -1,6 +1,5 @@
 import type { FlowItem } from "../../composition/engine/types.js";
 
-/** @internal */
 export interface PageBreakNode {
   readonly kind: "pageBreak";
 }

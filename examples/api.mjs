@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PDF, mm } from "sanpdf";
+import { PDF, formatearMonto, mm } from "sanpdf";
 
 // Cambia los datos: el motor ajusta las alturas y resuelve los saltos de página.
 const articulos = Array.from({ length: 42 }, (_, index) => ({
@@ -9,7 +9,7 @@ const articulos = Array.from({ length: 42 }, (_, index) => ({
   cantidad: index % 3 + 1,
   precioCentimos: 1250 + index * 100,
 }));
-const dinero = centimos => `S/ ${(centimos / 100).toFixed(2)}`;
+const dinero = centimos => formatearMonto(centimos / 100);
 const azul = "#1F4788";
 const suave = "#F0F5FA";
 

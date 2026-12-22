@@ -1,5 +1,5 @@
 import type { QRMatrix } from "../features/qr-code/qr-encoder.js";
-import { colorOperator, rgb } from "../shared/color.js";
+import { BLACK, colorOperator } from "../shared/color.js";
 import type { Color } from "../shared/color.js";
 import type { ImageOptions, LineOptions, LinkOptions, QRCodeOptions, RectangleOptions, TextOptions } from "./drawing-options.js";
 import { encodeWinAnsi } from "../features/text/fonts/win-ansi.js";
@@ -9,15 +9,11 @@ import type { PDFImage } from "../features/image/pdf-image.js";
 import { ByteWriter } from "../shared/byte-writer.js";
 import { toHex } from "../shared/encoding.js";
 import { normalizeURL } from "./url.js";
-import { finite, pdfNumber, positive } from "../shared/numbers.js";
+import { QUIET_ZONE_MODULES } from "../shared/defaults.js";
+import { coordinates, pdfNumber, positive } from "../shared/numbers.js";
 import { layoutTextBox } from "../features/text/layout/text-box.js";
 import type { TextBoxOptions } from "../features/text/layout/text-box.js";
 
-const black = rgb(0, 0, 0);
-/** Módulos de margen blanco alrededor del QR. */
-const QUIET_ZONE = 4;
-
-/** Enlace en coordenadas PDF (origen abajo a la izquierda). */
 interface PageLink {
   readonly rect: readonly [number, number, number, number];
   readonly url: string;
@@ -32,19 +28,17 @@ export class PDFPage {
   constructor(readonly width: number, readonly height: number) {}
 
   drawText(text: string, options: TextOptions): this {
-    const x = finite(options.x, "x");
-    const y = finite(options.y, "y");
+    const { x, y } = coordinates(options.x, options.y);
     const size = positive(options.size, "El tamaño de fuente");
     validateFont(options.font);
     this.writeText([{ bytes: encodeWinAnsi(text), x, baseline: y }], options.font, size, options.color);
     return this;
   }
 
-  /** Ajusta texto a una caja. y es el borde superior. */
   drawTextBox(text: string, options: TextBoxOptions): void {
     const layout = layoutTextBox(text, options);
     this.writeText(layout.lines.map((line) => ({ bytes: encodeWinAnsi(line.text), x: line.x, baseline: line.baseline })),
-      layout.font, layout.size, options.color ?? black);
+      layout.font, layout.size, options.color ?? BLACK);
   }
 
   private writeText(lines: readonly { bytes: Uint8Array; x: number; baseline: number }[],
@@ -57,7 +51,6 @@ export class PDFPage {
       commands.push(`1 0 0 1 ${pdfNumber(line.x)} ${pdfNumber(this.height - line.baseline)} Tm`, `<${toHex(line.bytes)}> Tj`);
     });
     commands.push("ET", "Q");
-    // Mutación solo después de validar toda la operación.
     this.fonts.set(font, resource);
     this.commands.push(commands.join("\n"));
   }
@@ -87,10 +80,8 @@ export class PDFPage {
     return this;
   }
 
-  /** Dibuja una imagen ya cargada; la misma imagen en varias páginas se incluye una sola vez. */
   drawImage(image: PDFImage, options: ImageOptions): this {
-    const x = finite(options.x, "x");
-    const y = finite(options.y, "y");
+    const { x, y } = coordinates(options.x, options.y);
     const width = positive(options.width, "El ancho de la imagen");
     const height = positive(options.height, "El alto de la imagen");
     const resource = this.images.get(image) ?? `Im${this.images.size + 1}`;
@@ -101,22 +92,19 @@ export class PDFPage {
     return this;
   }
 
-  /** Dibuja un código QR vectorial con la zona de silencio de 4 módulos que exige la norma. El tamaño la incluye. */
   drawQRCode({ size: count, modules }: QRMatrix, options: QRCodeOptions): this {
-    const x = finite(options.x, "x");
-    const y = finite(options.y, "y");
+    const { x, y } = coordinates(options.x, options.y);
     const size = positive(options.size, "El tamaño del código QR");
     const color = colorOperator(options.color);
-    const module = size / (count + QUIET_ZONE * 2);
+    const module = size / (count + QUIET_ZONE_MODULES * 2);
     const commands = ["q", color];
     modules.forEach((row, rowIndex) => {
-      // Une módulos oscuros consecutivos: menos operadores y sin juntas visibles.
       for (let column = 0; column < count;) {
         if (!row[column]) { column++; continue; }
         const start = column;
         while (column < count && row[column]) column++;
-        const left = x + (QUIET_ZONE + start) * module;
-        const top = y + (QUIET_ZONE + rowIndex) * module;
+        const left = x + (QUIET_ZONE_MODULES + start) * module;
+        const top = y + (QUIET_ZONE_MODULES + rowIndex) * module;
         commands.push(`${pdfNumber(left)} ${pdfNumber(this.height - top - module)} ${pdfNumber((column - start) * module)} ${pdfNumber(module)} re`);
       }
     });
@@ -125,17 +113,14 @@ export class PDFPage {
     return this;
   }
 
-  /** Crea un área que abre una dirección al hacer clic. No dibuja nada. */
   addLink(options: LinkOptions): this {
-    const x = finite(options.x, "x");
-    const y = finite(options.y, "y");
+    const { x, y } = coordinates(options.x, options.y);
     const width = positive(options.width, "El ancho del enlace");
     const height = positive(options.height, "El alto del enlace");
     this.links.push({ rect: [x, this.height - y - height, x + width, this.height - y], url: normalizeURL(options.url) });
     return this;
   }
 
-  /** @internal Instantánea independiente para el serializador. */
   snapshot(): {
     content: Uint8Array;
     fonts: ReadonlyMap<StandardFont, string>;

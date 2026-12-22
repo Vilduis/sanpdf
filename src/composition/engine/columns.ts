@@ -1,9 +1,8 @@
-import { nonNegative, positive } from "../../shared/numbers.js";
+import { fitsWithin, nonNegative, positive } from "../../shared/numbers.js";
 
-/** Los números son puntos; * reparte el espacio restante por igual. */
+/** Ancho de una columna: un número en puntos, `"*"` para repartir el espacio restante o `{ weight }` para una proporción. */
 export type ColumnWidth = number | "*" | { readonly weight: number };
 
-/** Resuelve anchos fijos y proporcionales dentro del espacio disponible. */
 export function columnWidths(columns: readonly ColumnWidth[], available: number, gap = 0): number[] {
   if (!columns.length) throw new Error("Define al menos una columna.");
   nonNegative(gap, "El espacio entre columnas");
@@ -17,7 +16,7 @@ export function columnWidths(columns: readonly ColumnWidth[], available: number,
   if (weights > 0 && remaining <= 0) {
     throw new RangeError(`Las columnas con "*" o weight no tienen espacio: los anchos fijos y la separación suman ${fixed.toFixed(2)} pt y solo hay ${available.toFixed(2)} pt.`);
   }
-  if (remaining < -1e-8) {
+  if (!fitsWithin(fixed, available)) {
     throw new RangeError(`Las columnas requieren más ancho del disponible (${available.toFixed(2)} pt).`);
   }
   return columns.map(column => typeof column === "number" ? column

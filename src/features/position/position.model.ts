@@ -1,20 +1,14 @@
-import { rgb } from "../../shared/color.js";
+import { BLACK } from "../../shared/color.js";
 import type { Color } from "../../shared/color.js";
+import { DEFAULT_BORDER_WIDTH, DEFAULT_LINE_THICKNESS } from "../../shared/defaults.js";
 import type { ImageNode } from "../image/image.model.js";
 import type { QRCodeNode } from "../qr-code/qr-code.model.js";
-import { DEFAULT_BORDER_WIDTH } from "../text/text.model.js";
 import type { TextNode } from "../text/text.model.js";
 
-/** Grosor predeterminado de las líneas colocadas con at(). */
-const DEFAULT_LINE_THICKNESS = 1;
-
-/** @internal */
 interface PlacedText { readonly kind: "text"; readonly node: TextNode; width: number | undefined; }
-/** @internal */
 interface PlacedImage { readonly kind: "image"; readonly node: ImageNode; }
-/** @internal */
 interface PlacedQR { readonly kind: "qr"; readonly node: QRCodeNode; }
-/** @internal */
+
 export interface PlacedBox {
   readonly kind: "box";
   readonly width: number;
@@ -23,18 +17,17 @@ export interface PlacedBox {
   border: Color | undefined;
   borderWidth: number;
 }
-/** @internal */
-export interface PlacedLine {
+
+interface PlacedLine {
   readonly kind: "line";
   readonly x2: number;
   readonly y2: number;
   color: Color;
   thickness: number;
 }
-/** @internal */
+
 export type PlacedShape = PlacedText | PlacedImage | PlacedQR | PlacedBox | PlacedLine;
 
-/** @internal Elemento en posición exacta de la página: no ocupa espacio en el flujo. */
 export interface PlacedNode {
   readonly kind: "placed";
   readonly x: number;
@@ -47,5 +40,5 @@ export function createPlacedBox(width: number, height: number): PlacedBox {
 }
 
 export function createPlacedLine(x2: number, y2: number): PlacedLine {
-  return { kind: "line", x2, y2, color: rgb(0, 0, 0), thickness: DEFAULT_LINE_THICKNESS };
+  return { kind: "line", x2, y2, color: BLACK, thickness: DEFAULT_LINE_THICKNESS };
 }

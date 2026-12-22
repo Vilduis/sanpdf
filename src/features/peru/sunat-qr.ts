@@ -1,7 +1,7 @@
 import { validarRUC } from "./documentos.js";
-import { MONTO_MAXIMO, aCentimos } from "./redondeo.js";
+import { separarCentimos } from "./redondeo.js";
 
-/** Catálogo 01 de SUNAT: tipos de comprobante más usados. */
+/** Tipos de comprobante del catálogo 01 de SUNAT: factura, boleta, nota de crédito y nota de débito. */
 export const TipoComprobante: {
   readonly FACTURA: "01";
   readonly BOLETA: "03";
@@ -9,7 +9,7 @@ export const TipoComprobante: {
   readonly NOTA_DEBITO: "08";
 } = Object.freeze({ FACTURA: "01", BOLETA: "03", NOTA_CREDITO: "07", NOTA_DEBITO: "08" });
 
-/** Catálogo 06 de SUNAT: tipos de documento de identidad. */
+/** Tipos de documento de identidad del catálogo 06 de SUNAT. */
 export const TipoDocumentoIdentidad: {
   readonly SIN_DOCUMENTO: "0";
   readonly DNI: "1";
@@ -18,30 +18,33 @@ export const TipoDocumentoIdentidad: {
   readonly PASAPORTE: "7";
 } = Object.freeze({ SIN_DOCUMENTO: "0", DNI: "1", CARNET_EXTRANJERIA: "4", RUC: "6", PASAPORTE: "7" });
 
+/** Datos del comprobante para el código QR de su representación impresa. */
 export interface DatosQRSunat {
+  /** RUC del emisor, de 11 dígitos. */
   readonly rucEmisor: string;
-  /** Catálogo 01, por ejemplo TipoComprobante.FACTURA ("01"). */
+  /** Código del catálogo 01, por ejemplo `TipoComprobante.FACTURA`. */
   readonly tipoComprobante: (typeof TipoComprobante)[keyof typeof TipoComprobante];
-  /** Cuatro caracteres, por ejemplo "F001" o "B001". */
+  /** Cuatro caracteres, por ejemplo `"F001"` o `"B001"`. */
   readonly serie: string;
   /** Correlativo de hasta 8 dígitos. */
   readonly numero: string | number;
+  /** IGV del comprobante. */
   readonly igv: number;
+  /** Importe total del comprobante. */
   readonly total: number;
-  /** "AAAA-MM-DD" o una fecha (se usan sus componentes locales). */
+  /** Fecha en formato `"AAAA-MM-DD"` o un `Date` (se usan sus componentes locales). */
   readonly fechaEmision: string | Date;
-  /** Catálogo 06, por ejemplo TipoDocumentoIdentidad.RUC ("6"). */
+  /** Código del catálogo 06, por ejemplo `TipoDocumentoIdentidad.RUC`. */
   readonly tipoDocumentoAdquirente: (typeof TipoDocumentoIdentidad)[keyof typeof TipoDocumentoIdentidad];
+  /** Número del documento del adquirente. */
   readonly numeroDocumentoAdquirente: string;
-  /** Valor resumen (DigestValue) del XML firmado, si se desea incluir. */
+  /** Valor resumen (`DigestValue`) del XML firmado, si quieres incluirlo. */
   readonly hash?: string;
 }
 
 function importe(valor: number, campo: string): string {
-  if (!Number.isFinite(valor) || valor < 0 || valor > MONTO_MAXIMO) {
-    throw new RangeError(`${campo} debe ser un número entre 0 y 999 999 999 999.99.`);
-  }
-  return (aCentimos(valor) / 100).toFixed(2);
+  const { entero, centimos } = separarCentimos(valor, campo, false);
+  return `${entero}.${String(centimos).padStart(2, "0")}`;
 }
 
 const ANIO_MINIMO = 1000;
@@ -63,9 +66,14 @@ function fecha(valor: string | Date): string {
 }
 
 /**
- * Contenido del código QR de la representación impresa de un comprobante electrónico:
- * RUC|TIPO|SERIE|NÚMERO|IGV|TOTAL|FECHA|TIPO DOC. ADQUIRENTE|NÚM. DOC. ADQUIRENTE|[HASH|]
- * Úsalo con doc.qr(textoQRSunat({ ... })).
+ * Genera el texto del código QR de un comprobante electrónico. Pásalo a `doc.qr()`.
+ *
+ * @example
+ * doc.qr(textoQRSunat({
+ *   rucEmisor: "20100070970", tipoComprobante: TipoComprobante.BOLETA, serie: "B001", numero: 12,
+ *   igv: 18, total: 118, fechaEmision: "2026-09-27",
+ *   tipoDocumentoAdquirente: TipoDocumentoIdentidad.DNI, numeroDocumentoAdquirente: "12345678",
+ * }));
  */
 export function textoQRSunat(datos: DatosQRSunat): string {
   if (!validarRUC(datos.rucEmisor)) throw new Error(`RUC del emisor inválido: "${datos.rucEmisor}".`);

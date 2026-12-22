@@ -1,10 +1,13 @@
 import { PageSizes, validatePageSize } from "../core/page-sizes.js";
 import type { PageSize, PageSizeName } from "../core/page-sizes.js";
+import { METADATA_KEYS } from "../core/pdf-document.js";
 import type { PDFDocumentOptions } from "../core/pdf-document.js";
+import type { ImageCache } from "../features/image/image.model.js";
 import { PositionBuilder } from "../features/position/position.builder.js";
 import { validateFont } from "../features/text/fonts/standard-fonts.js";
 import type { StandardFont } from "../features/text/fonts/standard-fonts.js";
 import type { TextStyle } from "../features/text/text-style.js";
+import { DEFAULT_MARGIN } from "../shared/defaults.js";
 import { positive } from "../shared/numbers.js";
 import { requireBoolean, requireString } from "../shared/validate.js";
 import { resolveInsets } from "../shared/spacing.js";
@@ -16,31 +19,45 @@ import type { PagePlan } from "./engine/types.js";
 import { createColumnNode } from "./model.js";
 import type { ColumnNode, PageDefinition } from "./model.js";
 
+/** Opciones de `new PDF()`. Todas son opcionales. */
 export interface PDFOptions extends PDFDocumentOptions {
-  /** Tamaño de página: "A4" (por defecto), "A5", "Letter", "Legal" o [ancho, alto] en puntos. */
+  /** Tamaño de página: `"A4"` (por defecto), `"A5"`, `"Letter"`, `"Legal"` o `[ancho, alto]` en puntos. */
   readonly size?: PageSizeName | PageSize;
   /** Página horizontal (apaisada). */
   readonly landscape?: boolean;
-  /** Margen en puntos: un número para los cuatro lados o { top, right, bottom, left }. 40 por defecto. */
+  /** Margen en puntos: un número para los cuatro lados o `{ top, right, bottom, left }` (40 por defecto). */
   readonly margin?: Spacing;
-  /** Fuente estándar del texto (Helvetica por defecto). */
+  /** Fuente estándar del documento (`"Helvetica"` por defecto). */
   readonly font?: StandardFont;
-  /** Tamaño de fuente en puntos (12 por defecto). */
+  /** Tamaño de fuente del documento, en puntos (12 por defecto). */
   readonly fontSize?: number;
 }
 
+interface Section {
+  readonly node: ColumnNode;
+  readonly builder: SectionBuilder;
+}
+
+interface FileSystem {
+  writeFile(path: string, data: Uint8Array): Promise<void>;
+}
+
 /**
- * Documento PDF. Los métodos de flujo (text, table, image…) añaden contenido que se pagina solo;
- * header(), footer() y columns() diseñan la página y at(x, y) coloca elementos en una posición exacta.
+ * Documento PDF. Los métodos de flujo (`text`, `table`, `image`…) añaden contenido que se pagina solo;
+ * `header()`, `footer()` y `columns()` diseñan la página, y `at(x, y)` coloca elementos en una posición exacta.
+ *
+ * @example
+ * const doc = new PDF({ title: "Informe" });
+ * doc.heading("Informe mensual");
+ * doc.text("Resumen del mes.");
+ * await doc.save("informe.pdf");
  */
 export class PDF extends FlowBuilder {
   private readonly options: PDFOptions;
   private readonly size: PageSize;
   private readonly style: TextStyle;
-  private headerFlow: SectionBuilder | undefined;
-  private footerFlow: SectionBuilder | undefined;
-  private headerNode: ColumnNode | undefined;
-  private footerNode: ColumnNode | undefined;
+  private headerSection: Section | undefined;
+  private footerSection: Section | undefined;
 
   constructor(options: PDFOptions = {}) {
     super(createColumnNode(), new WeakMap());
@@ -59,27 +76,34 @@ export class PDF extends FlowBuilder {
     };
   }
 
-  /** Encabezado repetido en todas las páginas. Varias llamadas añaden elementos al mismo encabezado. */
+  /**
+   * Encabezado que se repite en todas las páginas. Varias llamadas añaden elementos al mismo encabezado.
+   *
+   * @example
+   * doc.header().text("Mi empresa").bold();
+   */
   header(): SectionBuilder {
-    if (!this.headerFlow) {
-      this.headerNode = createColumnNode();
-      this.headerFlow = new SectionBuilder(this.headerNode, this.images);
-    }
-    return this.headerFlow;
+    this.headerSection ??= createSection(this.images);
+    return this.headerSection.builder;
   }
 
-  /** Pie repetido en todas las páginas; admite pageNumber(). Varias llamadas añaden elementos al mismo pie. */
+  /**
+   * Pie que se repite en todas las páginas y admite `pageNumber()`. Varias llamadas añaden elementos al mismo pie.
+   *
+   * @example
+   * doc.footer().pageNumber().alignCenter();
+   */
   footer(): SectionBuilder {
-    if (!this.footerFlow) {
-      this.footerNode = createColumnNode();
-      this.footerFlow = new SectionBuilder(this.footerNode, this.images);
-    }
-    return this.footerFlow;
+    this.footerSection ??= createSection(this.images);
+    return this.footerSection.builder;
   }
 
   /**
    * Coloca un elemento en la página actual del flujo, en puntos desde la esquina superior izquierda.
-   * No ocupa espacio: el texto y las tablas siguientes continúan donde estaban.
+   * No ocupa espacio: lo que sigue continúa donde estaba.
+   *
+   * @example
+   * doc.at(400, 60).text("BORRADOR").bold();
    */
   at(x: number, y: number): PositionBuilder {
     return new PositionBuilder(placed => { this.node.children.push(placed); }, this.images, x, y);
@@ -88,18 +112,17 @@ export class PDF extends FlowBuilder {
   /** Número de páginas que tendrá el documento con el contenido actual. */
   get pageCount(): number { return this.plan().length; }
 
-  /** Genera el archivo PDF. Puede llamarse varias veces; el documento no cambia. */
+  /** Genera el archivo PDF como bytes. Puedes llamarlo varias veces; el documento no cambia. */
   toBytes(): Uint8Array {
-    const { title, author, subject, keywords, creator, compress } = this.options;
-    const metadata: PDFDocumentOptions = {
-      ...(title === undefined ? {} : { title }), ...(author === undefined ? {} : { author }),
-      ...(subject === undefined ? {} : { subject }), ...(keywords === undefined ? {} : { keywords }),
-      ...(creator === undefined ? {} : { creator }), ...(compress === undefined ? {} : { compress }),
-    };
-    return render(this.plan(), metadata).toBytes();
+    return render(this.plan(), this.options).toBytes();
   }
 
-  /** Guarda el PDF en disco. Solo está disponible en Node.js. */
+  /**
+   * Guarda el PDF en disco. Solo está disponible en Node.js; en el navegador usa `toBytes()`.
+   *
+   * @example
+   * await doc.save("salida/informe.pdf");
+   */
   async save(path: string): Promise<void> {
     if (typeof path !== "string" || !path.trim()) throw new TypeError("save() necesita la ruta del archivo.");
     const bytes = this.toBytes();
@@ -119,22 +142,17 @@ export class PDF extends FlowBuilder {
       landscape: this.options.landscape ?? false,
       margins: this.options.margin ?? DEFAULT_MARGIN,
       style: this.style,
-      header: this.headerNode,
+      header: this.headerSection?.node,
       content: this.node,
-      footer: this.footerNode,
+      footer: this.footerSection?.node,
     };
     return paginate(definition, "documento");
   }
 }
 
-/** Margen predeterminado en puntos. */
-const DEFAULT_MARGIN = 40;
-
-const METADATA_KEYS = ["title", "author", "subject", "keywords", "creator"] as const;
-
-/** Parte de node:fs/promises que usa save(); evita depender de @types/node. */
-interface FileSystem {
-  writeFile(path: string, data: Uint8Array): Promise<void>;
+function createSection(images: ImageCache): Section {
+  const node = createColumnNode();
+  return { node, builder: new SectionBuilder(node, images) };
 }
 
 function resolveSize(value: PageSizeName | PageSize): PageSize {

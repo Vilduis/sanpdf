@@ -1,1 +1,1 @@
-export type { DividerBuilder } from "./divider.js";
+export type { LineBuilder } from "./divider.js";

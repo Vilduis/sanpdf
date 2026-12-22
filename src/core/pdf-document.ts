@@ -1,22 +1,41 @@
 import { deflate } from "../shared/zlib.js";
 import type { StandardFont } from "../features/text/fonts/standard-fonts.js";
 import type { ImageStream, PDFImage } from "../features/image/pdf-image.js";
+import { asciiBytes, utf16be } from "../shared/encoding.js";
 import { finite } from "../shared/numbers.js";
-import { utf16be } from "../shared/encoding.js";
 import { writePDF } from "./pdf-writer.js";
 import { ObjectRegistry } from "./object-registry.js";
 import type { PageSize } from "./page-sizes.js";
-import { PDFDictionary, PDFName, PDFStream, PDFString } from "./objects.js";
+import { PDFDictionary, PDFStream, PDFString, pdfName } from "./objects.js";
 import type { PDFReference, PDFValue } from "./objects.js";
 import { PDFPage } from "./pdf-page.js";
 
+const METADATA_FIELDS = {
+  title: "Title",
+  author: "Author",
+  subject: "Subject",
+  keywords: "Keywords",
+  creator: "Creator",
+} as const;
+
+type MetadataKey = keyof typeof METADATA_FIELDS;
+
+export const METADATA_KEYS: readonly MetadataKey[] = Object.keys(METADATA_FIELDS) as MetadataKey[];
+
+const PRODUCER = "SanPDF";
+
 export interface PDFDocumentOptions {
+  /** Título del documento, visible en las propiedades del visor. */
   readonly title?: string;
+  /** Autor del documento. */
   readonly author?: string;
+  /** Asunto o descripción breve del documento. */
   readonly subject?: string;
+  /** Palabras clave separadas por comas. */
   readonly keywords?: string;
+  /** Aplicación que creó el contenido original. */
   readonly creator?: string;
-  /** Comprime el contenido de las páginas (FlateDecode). true por defecto. */
+  /** Comprime el contenido de las páginas para reducir el tamaño del archivo (`true` por defecto). */
   readonly compress?: boolean;
 }
 
@@ -24,6 +43,122 @@ interface Bookmark {
   readonly title: string;
   readonly page: PDFPage;
   readonly y: number;
+}
+
+class Serializer {
+  private readonly registry = new ObjectRegistry();
+  private readonly fonts = new Map<StandardFont, PDFReference>();
+  private readonly images = new Map<PDFImage, PDFReference>();
+  private readonly pages = new Map<PDFPage, PDFReference>();
+  private readonly catalog = this.registry.reserve();
+  private readonly pageTree = this.registry.reserve();
+
+  constructor(private readonly compress: boolean) {}
+
+  writePages(pages: readonly PDFPage[]): void {
+    const kids = pages.map(page => {
+      const reference = this.writePage(page);
+      this.pages.set(page, reference);
+      return reference;
+    });
+    this.registry.set(this.pageTree, new PDFDictionary({ Type: pdfName("Pages"), Kids: kids, Count: kids.length }));
+  }
+
+  finish(bookmarks: readonly Bookmark[], metadata: Readonly<Partial<Record<MetadataKey, string>>>): Uint8Array {
+    const catalogEntries: Record<string, PDFValue> = { Type: pdfName("Catalog"), Pages: this.pageTree };
+    if (bookmarks.length) {
+      catalogEntries.Outlines = this.writeOutlines(bookmarks);
+      catalogEntries.PageMode = pdfName("UseOutlines");
+    }
+    this.registry.set(this.catalog, new PDFDictionary(catalogEntries));
+    return writePDF(this.registry, this.catalog, this.registry.add(new PDFDictionary(infoEntries(metadata))));
+  }
+
+  private writePage(page: PDFPage): PDFReference {
+    const snapshot = page.snapshot();
+    const fontResources: Record<string, PDFValue> = {};
+    for (const [font, resource] of snapshot.fonts) fontResources[resource] = this.fontReference(font);
+    const resources: Record<string, PDFValue> = { Font: new PDFDictionary(fontResources) };
+    if (snapshot.images.size) {
+      const images: Record<string, PDFValue> = {};
+      for (const [image, resource] of snapshot.images) images[resource] = this.imageReference(image);
+      resources.XObject = new PDFDictionary(images);
+    }
+    const entries: Record<string, PDFValue> = {
+      Type: pdfName("Page"), Parent: this.pageTree,
+      MediaBox: [0, 0, page.width, page.height],
+      Resources: new PDFDictionary(resources),
+      Contents: this.registry.add(this.contentStream(snapshot.content)),
+    };
+    if (snapshot.links.length) {
+      entries.Annots = snapshot.links.map(link => new PDFDictionary({
+        Type: pdfName("Annot"), Subtype: pdfName("Link"), Rect: link.rect, Border: [0, 0, 0],
+        A: new PDFDictionary({ S: pdfName("URI"), URI: new PDFString(asciiBytes(link.url)) }),
+      }));
+    }
+    return this.registry.add(new PDFDictionary(entries));
+  }
+
+  private contentStream(content: Uint8Array): PDFStream {
+    return this.compress
+      ? new PDFStream(deflate(content), new PDFDictionary({ Filter: pdfName("FlateDecode") }))
+      : new PDFStream(content);
+  }
+
+  private fontReference(font: StandardFont): PDFReference {
+    let reference = this.fonts.get(font);
+    if (!reference) {
+      reference = this.registry.add(new PDFDictionary({
+        Type: pdfName("Font"), Subtype: pdfName("Type1"),
+        BaseFont: pdfName(font), Encoding: pdfName("WinAnsiEncoding"),
+      }));
+      this.fonts.set(font, reference);
+    }
+    return reference;
+  }
+
+  private imageReference(image: PDFImage): PDFReference {
+    let reference = this.images.get(image);
+    if (!reference) {
+      const mask = image.mask ? { SMask: this.imageStream(image.mask) } : {};
+      reference = this.imageStream(image.stream, mask);
+      this.images.set(image, reference);
+    }
+    return reference;
+  }
+
+  private imageStream(value: ImageStream, extra: Record<string, PDFValue> = {}): PDFReference {
+    return this.registry.add(new PDFStream(value.data, new PDFDictionary({ ...value.entries, ...extra })));
+  }
+
+  private writeOutlines(bookmarks: readonly Bookmark[]): PDFReference {
+    const outlines = this.registry.reserve();
+    const items = bookmarks.map(() => this.registry.reserve());
+    bookmarks.forEach((bookmark, index) => {
+      const entries: Record<string, PDFValue> = {
+        Title: new PDFString(utf16be(bookmark.title)), Parent: outlines,
+        Dest: [this.pages.get(bookmark.page)!, pdfName("XYZ"), 0, bookmark.page.height - bookmark.y, null],
+      };
+      const previous = items[index - 1];
+      const next = items[index + 1];
+      if (previous) entries.Prev = previous;
+      if (next) entries.Next = next;
+      this.registry.set(items[index]!, new PDFDictionary(entries));
+    });
+    this.registry.set(outlines, new PDFDictionary({
+      Type: pdfName("Outlines"), First: items[0]!, Last: items.at(-1)!, Count: items.length,
+    }));
+    return outlines;
+  }
+}
+
+function infoEntries(metadata: Readonly<Partial<Record<MetadataKey, string>>>): Record<string, PDFValue> {
+  const info: Record<string, PDFValue> = { Producer: new PDFString(utf16be(PRODUCER)) };
+  for (const key of METADATA_KEYS) {
+    const value = metadata[key];
+    if (value !== undefined) info[METADATA_FIELDS[key]] = new PDFString(utf16be(value));
+  }
+  return info;
 }
 
 export class PDFDocument {
@@ -41,7 +176,6 @@ export class PDFDocument {
     return page;
   }
 
-  /** Añade una entrada al panel de marcadores. y es la distancia desde el borde superior de la página. */
   addBookmark(title: string, page: PDFPage, y: number): this {
     if (typeof title !== "string" || !title.trim()) throw new Error("El marcador necesita un título.");
     utf16be(title);
@@ -49,103 +183,9 @@ export class PDFDocument {
     return this;
   }
 
-  /** Genera un archivo completo; no modifica el documento ni accede a la red/disco. */
   toBytes(): Uint8Array {
-    const compress = this.metadata.compress ?? true;
-    const registry = new ObjectRegistry();
-    const catalog = registry.reserve();
-    const pageTree = registry.reserve();
-    const fontReferences = new Map<StandardFont, PDFReference>();
-    const imageReferences = new Map<PDFImage, PDFReference>();
-    const pageReferences = new Map<PDFPage, PDFReference>();
-    const kids: PDFReference[] = [];
-
-    const imageReference = (image: PDFImage): PDFReference => {
-      let reference = imageReferences.get(image);
-      if (!reference) {
-        const stream = (value: ImageStream, extra: Record<string, PDFValue> = {}) =>
-          registry.add(new PDFStream(value.data, new PDFDictionary({ ...value.entries, ...extra })));
-        reference = stream(image.stream, image.mask ? { SMask: stream(image.mask) } : {});
-        imageReferences.set(image, reference);
-      }
-      return reference;
-    };
-
-    for (const page of this.pages) {
-      const snapshot = page.snapshot();
-      const fontResources: Record<string, PDFValue> = {};
-      for (const [font, resource] of snapshot.fonts) {
-        let reference = fontReferences.get(font);
-        if (!reference) {
-          reference = registry.add(new PDFDictionary({
-            Type: new PDFName("Font"), Subtype: new PDFName("Type1"),
-            BaseFont: new PDFName(font), Encoding: new PDFName("WinAnsiEncoding"),
-          }));
-          fontReferences.set(font, reference);
-        }
-        fontResources[resource] = reference;
-      }
-      const resources: Record<string, PDFValue> = { Font: new PDFDictionary(fontResources) };
-      if (snapshot.images.size) {
-        const images: Record<string, PDFValue> = {};
-        for (const [image, resource] of snapshot.images) images[resource] = imageReference(image);
-        resources.XObject = new PDFDictionary(images);
-      }
-      const content = registry.add(compress
-        ? new PDFStream(deflate(snapshot.content), new PDFDictionary({ Filter: new PDFName("FlateDecode") }))
-        : new PDFStream(snapshot.content));
-      const entries: Record<string, PDFValue> = {
-        Type: new PDFName("Page"), Parent: pageTree,
-        MediaBox: [0, 0, page.width, page.height],
-        Resources: new PDFDictionary(resources),
-        Contents: content,
-      };
-      if (snapshot.links.length) {
-        entries.Annots = snapshot.links.map(link => new PDFDictionary({
-          Type: new PDFName("Annot"), Subtype: new PDFName("Link"), Rect: link.rect, Border: [0, 0, 0],
-          A: new PDFDictionary({ S: new PDFName("URI"), URI: new PDFString(ascii(link.url)) }),
-        }));
-      }
-      const reference = registry.add(new PDFDictionary(entries));
-      pageReferences.set(page, reference);
-      kids.push(reference);
-    }
-
-    registry.set(pageTree, new PDFDictionary({ Type: new PDFName("Pages"), Kids: kids, Count: kids.length }));
-    const catalogEntries: Record<string, PDFValue> = { Type: new PDFName("Catalog"), Pages: pageTree };
-    if (this.bookmarks.length) {
-      const outlines = registry.reserve();
-      const items = this.bookmarks.map(() => registry.reserve());
-      this.bookmarks.forEach((bookmark, index) => {
-        const entries: Record<string, PDFValue> = {
-          Title: new PDFString(utf16be(bookmark.title)), Parent: outlines,
-          Dest: [pageReferences.get(bookmark.page)!, new PDFName("XYZ"), 0, bookmark.page.height - bookmark.y, null],
-        };
-        const previous = items[index - 1];
-        const next = items[index + 1];
-        if (previous) entries.Prev = previous;
-        if (next) entries.Next = next;
-        registry.set(items[index]!, new PDFDictionary(entries));
-      });
-      registry.set(outlines, new PDFDictionary({
-        Type: new PDFName("Outlines"), First: items[0]!, Last: items.at(-1)!, Count: items.length,
-      }));
-      catalogEntries.Outlines = outlines;
-      catalogEntries.PageMode = new PDFName("UseOutlines");
-    }
-    registry.set(catalog, new PDFDictionary(catalogEntries));
-    const info: Record<string, PDFValue> = { Producer: new PDFString(utf16be("SanPDF")) };
-    for (const [key, pdfKey] of [
-      ["title", "Title"], ["author", "Author"], ["subject", "Subject"],
-      ["keywords", "Keywords"], ["creator", "Creator"],
-    ] as const) {
-      const value = this.metadata[key];
-      if (value !== undefined) info[pdfKey] = new PDFString(utf16be(value));
-    }
-    return writePDF(registry, catalog, registry.add(new PDFDictionary(info)));
+    const serializer = new Serializer(this.metadata.compress ?? true);
+    serializer.writePages(this.pages);
+    return serializer.finish(this.bookmarks, this.metadata);
   }
-}
-
-function ascii(text: string): Uint8Array {
-  return Uint8Array.from(text, char => char.charCodeAt(0));
 }

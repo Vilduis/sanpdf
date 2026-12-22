@@ -1,5 +1,4 @@
-// Caracteres adicionales de Windows-1252 / WinAnsiEncoding.
-const extra = new Map<number, number>([
+const WINDOWS_1252_EXTRA = new Map<number, number>([
   [0x20ac, 0x80], [0x201a, 0x82], [0x0192, 0x83], [0x201e, 0x84],
   [0x2026, 0x85], [0x2020, 0x86], [0x2021, 0x87], [0x02c6, 0x88],
   [0x2030, 0x89], [0x0160, 0x8a], [0x2039, 0x8b], [0x0152, 0x8c],
@@ -13,7 +12,6 @@ function hexCode(code: number): string {
   return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
-/** Rechaza caracteres no representables en vez de sustituirlos silenciosamente. */
 export function encodeWinAnsi(text: string): Uint8Array {
   const bytes: number[] = [];
   for (const char of text.normalize("NFC")) {
@@ -23,7 +21,7 @@ export function encodeWinAnsi(text: string): Uint8Array {
     } else if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
       throw new Error(`Carácter de control ${hexCode(code)} no admitido.`);
     } else {
-      const byte = extra.get(code);
+      const byte = WINDOWS_1252_EXTRA.get(code);
       if (byte === undefined) {
         throw new Error(`El carácter «${char}» (${hexCode(code)}) no se puede mostrar con las fuentes estándar.`);
       }

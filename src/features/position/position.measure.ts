@@ -1,14 +1,12 @@
-import { textFragment, translate } from "../../composition/engine/blocks.js";
+import { rectangle, textFragment, translate } from "../../composition/engine/blocks.js";
 import type { Command, FlowItem, MeasureContext } from "../../composition/engine/types.js";
 import { assertNever } from "../../shared/assert.js";
-import { resolveColor, rgb } from "../../shared/color.js";
+import { BLACK, resolveColor } from "../../shared/color.js";
 import { imageSize } from "../image/image.measure.js";
 import { encodeQR } from "../qr-code/qr-encoder.js";
 import { measureParagraph } from "../text/text.measure.js";
 import type { TextStyle } from "../text/text-style.js";
 import type { PlacedNode } from "./position.model.js";
-
-const BLACK = rgb(0, 0, 0);
 
 export function measurePlaced(node: PlacedNode, style: TextStyle, path: string, context: MeasureContext): FlowItem[] {
   const { x, y } = node;
@@ -22,7 +20,6 @@ function availableTextWidth(x: number, { pageWidth, marginRight }: MeasureContex
   return width;
 }
 
-/** Comandos de la figura con origen en (0, 0); el llamador los desplaza a su posición. */
 function shapeCommands({ shape, x, y }: PlacedNode, style: TextStyle, path: string, context: MeasureContext): Command[] {
   switch (shape.kind) {
     case "text": {
@@ -42,8 +39,7 @@ function shapeCommands({ shape, x, y }: PlacedNode, style: TextStyle, path: stri
     case "box": {
       const fill = shape.fill === undefined ? undefined : resolveColor(shape.fill);
       const border = shape.border === undefined ? (fill === undefined ? BLACK : undefined) : resolveColor(shape.border);
-      return [{ kind: "rectangle", x: 0, y: 0, width: shape.width, height: shape.height, fill, border,
-        borderWidth: shape.borderWidth }];
+      return [rectangle(0, 0, shape.width, shape.height, { fill, border, borderWidth: shape.borderWidth })];
     }
     case "line":
       return [{ kind: "line", x: 0, y: 0, dx: shape.x2 - x, dy: shape.y2 - y,

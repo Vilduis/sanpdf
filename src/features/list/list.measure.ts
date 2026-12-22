@@ -1,17 +1,18 @@
 import type { Command, FlowItem, TextItem } from "../../composition/engine/types.js";
 import { measureText } from "../text/fonts/measure-text.js";
-import { createTextNode } from "../text/text.model.js";
+import { paragraphNode } from "../text/text.model.js";
 import { measureParagraph } from "../text/text.measure.js";
 import { textColor, textOptions } from "../text/text-style.js";
 import type { TextStyle } from "../text/text-style.js";
 import type { ListNode } from "./list.model.js";
 
+const MARKER_SPACING_EM = 0.5;
+
 export function measureList(node: ListNode, width: number, style: TextStyle, path: string): FlowItem[] {
   const { font, size } = textOptions(style, width);
   const markers = node.items.map((_, index) => node.ordered ? `${node.start + index}.` : node.bullet);
   const markerWidths = markers.map(marker => measureText(marker, { font, size }).width);
-  // El marcador queda alineado a la derecha y separado del texto por medio em.
-  const spacing = size / 2;
+  const spacing = size * MARKER_SPACING_EM;
   const indent = node.indent === undefined
     ? Math.max(0, ...markerWidths) + spacing
     : node.indent;
@@ -20,8 +21,7 @@ export function measureList(node: ListNode, width: number, style: TextStyle, pat
 
   return node.items.flatMap((spans, index): FlowItem[] => {
     const itemPath = `${path}.item[${index + 1}]`;
-    const textNode = { ...createTextNode([...spans]), box: { padding: { left: indent } } };
-    const paragraph = measureParagraph(textNode, width, style, itemPath);
+    const paragraph = measureParagraph(paragraphNode([...spans], { padding: { left: indent } }), width, style, itemPath);
     const firstLine = paragraph.layout.lines[0];
     const marker = markers[index] ?? "";
     const markerWidth = markerWidths[index] ?? 0;

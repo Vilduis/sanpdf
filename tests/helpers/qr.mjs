@@ -14,3 +14,5 @@ export function decodeMatrix({ size, modules }, scale = 4) {
   }
   return jsQR(data, side, side)?.data;
 }
+
+export const qrVersion = ({ size }) => (size - 17) / 4;

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { PDF, LayoutError, rgb } from "sanpdf";
-import { StandardFonts, layoutText } from "./helpers/internal.mjs";
+import { PDF, rgb } from "sanpdf";
+import { StandardFonts, measureText } from "./helpers/internal.mjs";
 import { withPDF } from "./helpers/reader.mjs";
 
 const A4 = [595.275591, 841.889764];
@@ -27,7 +27,7 @@ test("lector independiente: páginas, fuentes, acentos, metadatos y coordenadas"
     assert.deepEqual(items.map((item) => item.str), [text, "Café", "Segunda línea"]);
     assert.ok(Math.abs(items[0].transform[4] - 40) < 1, "x del borde izquierdo (más el hueco lateral del glifo)");
     // y es el borde superior del texto: la línea base queda un ascenso más abajo.
-    const ascent = layoutText(text, { width: 14400, size: 16 }).ascent;
+    const ascent = measureText(text, { size: 16 }).ascent;
     assert.ok(Math.abs(items[0].transform[5] - (A4[1] - 60 - ascent)) < 0.000001);
     assert.ok(Math.abs(items[1].transform[5] - items[2].transform[5] - 20) < 0.000001);
     const second = await pdf.getPage(2);

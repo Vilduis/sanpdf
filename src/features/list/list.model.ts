@@ -1,12 +1,7 @@
+import { DEFAULT_BULLET, DEFAULT_LIST_GAP } from "../../shared/defaults.js";
 import type { Span } from "../text/text.model.js";
 import type { TextStyle } from "../text/text-style.js";
 
-/** Viñeta predeterminada (U+2022, disponible en WinAnsi). */
-const DEFAULT_BULLET = "•";
-/** Separación predeterminada entre elementos de la lista. */
-const DEFAULT_LIST_GAP = 4;
-
-/** @internal */
 export interface ListNode {
   readonly kind: "list";
   readonly items: readonly (readonly Span[])[];
@@ -14,7 +9,6 @@ export interface ListNode {
   start: number;
   bullet: string;
   gap: number;
-  /** Sangría del texto en puntos; si se omite, se calcula con el marcador más ancho. */
   indent: number | undefined;
   style: TextStyle;
 }

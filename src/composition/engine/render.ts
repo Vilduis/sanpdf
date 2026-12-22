@@ -12,7 +12,6 @@ interface PageContext {
   readonly pageCount: number;
 }
 
-/** Dibuja en un PDFDocument los comandos ya posicionados por paginate(). */
 export function render(pages: readonly PagePlan[], metadata: PDFDocumentOptions): PDFDocument {
   const document = new PDFDocument(metadata);
   pages.forEach((plan, index) => {

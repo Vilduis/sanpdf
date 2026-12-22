@@ -4,6 +4,7 @@ import { normalizeURL } from "../../core/url.js";
 import { validateSpanStyle } from "./text-style.js";
 import type { SpanStyle, TextStyle } from "./text-style.js";
 
+/** Un fragmento de texto con estilo propio y, si quieres, un enlace. */
 export interface Span {
   readonly text: string;
   readonly style?: SpanStyle;
@@ -11,22 +12,21 @@ export interface Span {
   readonly link?: string;
 }
 
-/** Texto simple o una lista de fragmentos: ["El ", { text: "total", style: { bold: true } }, " es…"]. */
+/**
+ * Texto simple o una lista de fragmentos con estilos propios.
+ *
+ * @example
+ * ["El ", { text: "total", style: { bold: true } }, " es S/ 10"]
+ */
 export type TextContent = string | readonly (string | Span)[];
 
-/** Decoración de un bloque de texto. */
 interface BoxStyle {
   readonly padding?: Spacing;
   readonly fill?: Color;
   readonly border?: Color;
-  /** Grosor del borde en puntos (0.5 por defecto). */
   readonly borderWidth?: number;
 }
 
-/** Grosor predeterminado de los bordes de composición (texto decorado y celdas). */
-export const DEFAULT_BORDER_WIDTH = 0.5;
-
-/** @internal Nodo de texto del modelo de composición. */
 export interface TextNode {
   readonly kind: "text";
   spans: Span[];
@@ -60,4 +60,8 @@ export function createTextNode(spans: Span[], pageNumber = false): TextNode {
     kind: "text", spans, style: {}, box: {}, keepTogether: pageNumber, pageNumber,
     link: undefined, bookmark: undefined,
   };
+}
+
+export function paragraphNode(spans: Span[], box: BoxStyle = {}): TextNode {
+  return { ...createTextNode(spans), box };
 }

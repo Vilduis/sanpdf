@@ -7,7 +7,6 @@ export function validateAlignment(align: TextAlignment): TextAlignment {
   return align;
 }
 
-/** Desplazamiento horizontal de un bloque de ancho used dentro de available. */
 export function alignOffset(align: TextAlignment, available: number, used: number): number {
   validateAlignment(align);
   return align === "center" ? (available - used) / 2 : align === "right" ? available - used : 0;

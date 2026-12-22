@@ -33,3 +33,7 @@ export class PDFStream {
 
 export type PDFValue = null | boolean | number | PDFName | PDFReference | PDFString
   | PDFDictionary | PDFStream | readonly PDFValue[];
+
+export function pdfName(value: string): PDFName {
+  return new PDFName(value);
+}

@@ -1,6 +1,5 @@
 import { finite } from "./numbers.js";
 
-/** Distancias en puntos hacia cada lado de un rectángulo. */
 export interface Insets {
   readonly top: number;
   readonly right: number;
@@ -8,7 +7,7 @@ export interface Insets {
   readonly left: number;
 }
 
-/** Un número aplica el mismo valor a los cuatro lados; un objeto indica cada lado (0 si se omite). */
+/** Espacio en puntos: un número para los cuatro lados o `{ top, right, bottom, left }` (los lados omitidos valen 0). */
 export type Spacing = number | Partial<Insets>;
 
 export function resolveInsets(value: Spacing = 0): Insets {

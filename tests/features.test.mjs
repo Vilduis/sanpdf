@@ -1,25 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deflateSync, inflateSync } from "node:zlib";
 import jsQR from "jsqr";
-import { PDF, LayoutError, hex, mm, cm, inch, rgb } from "sanpdf";
+import { PDF, hex, mm, cm, inch, rgb } from "sanpdf";
+import { jpeg, latin1, near, textItems } from "./helpers/common.mjs";
 import { deflate, inflate, encodeQR } from "./helpers/internal.mjs";
 import { encodePNG } from "./helpers/png.mjs";
-import { decodeMatrix } from "./helpers/qr.mjs";
+import { decodeMatrix, qrVersion } from "./helpers/qr.mjs";
 import { renderPage, withPDF } from "./helpers/reader.mjs";
-
-const jpeg = new Uint8Array(readFileSync(new URL("./fixtures/rojo-azul.jpg", import.meta.url)));
-const latin1 = bytes => Buffer.from(bytes).toString("latin1");
-const near = (actual, expected, tolerance = 40) =>
-  actual.every((value, index) => Math.abs(value - expected[index]) <= tolerance);
-
-async function textItems(bytes, number = 1) {
-  return withPDF(bytes, async reader => {
-    const content = await (await reader.getPage(number)).getTextContent();
-    return content.items.filter(item => item.str);
-  });
-}
 
 // ---------------------------------------------------------------- Compresión
 
@@ -229,11 +217,11 @@ test("QR: el codificador produce códigos legibles en todas las versiones y nive
       "20123456789|01|F001|00000123|18.00|118.00|2026-09-27|6|20100070970|".repeat(3), "Ñ€".repeat(200), "7".repeat(3000)]) {
       let matrix;
       try { matrix = encodeQR(text, level); } catch (error) { assert.match(error.message, /demasiado largo/); continue; }
-      assert.equal(decodeMatrix(matrix, matrix.version > 20 ? 3 : 4), text, `${level} v${matrix.version}`);
+      assert.equal(decodeMatrix(matrix, qrVersion(matrix) > 20 ? 3 : 4), text, `${level} v${qrVersion(matrix)}`);
     }
   }
-  assert.equal(encodeQR("HOLA", "M").version, 1);
-  assert.equal(encodeQR("7".repeat(7089), "L").version, 40);
+  assert.equal(qrVersion(encodeQR("HOLA", "M")), 1);
+  assert.equal(qrVersion(encodeQR("7".repeat(7089), "L")), 40);
   assert.throws(() => encodeQR("7".repeat(7090), "L"), /demasiado largo/);
   assert.throws(() => encodeQR("x", "X"), /corrección QR inválido/);
   assert.throws(() => encodeQR(""), /vacío/);

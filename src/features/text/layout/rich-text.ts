@@ -1,13 +1,12 @@
 import type { RGBColor } from "../../../shared/color.js";
+import { DEFAULT_LINE_HEIGHT_FACTOR } from "../../../shared/defaults.js";
+import { finite, fitsWithin, positive } from "../../../shared/numbers.js";
 import { encodeWinAnsi } from "../fonts/win-ansi.js";
-import { measureText, resolveFont } from "../fonts/measure-text.js";
+import { glyphUnits, measureText, resolveFont, unitsToPoints } from "../fonts/measure-text.js";
 import type { StandardFont } from "../fonts/standard-fonts.js";
-import { fontMetrics } from "../fonts/font-metrics.js";
-import { finite, positive } from "../../../shared/numbers.js";
-import { validateAlignment } from "./alignment.js";
+import { alignOffset, validateAlignment } from "./alignment.js";
 import type { TextAlignment } from "./text-layout.js";
 
-/** @internal Fragmento de un párrafo con fuente, color y enlace propios. Todos comparten tamaño. */
 export interface TextRun {
   readonly text: string;
   readonly font: StandardFont;
@@ -20,23 +19,18 @@ interface RunSegment {
   readonly font: StandardFont;
   readonly color: RGBColor;
   readonly link: string | undefined;
-  /** Relativo al borde izquierdo del bloque. */
   readonly x: number;
   readonly width: number;
 }
 
 interface RichLine {
   readonly segments: readonly RunSegment[];
-  /** Inicio de la línea tras aplicar la alineación, relativo al borde izquierdo del bloque. */
   readonly x: number;
-  readonly width: number;
-  /** Línea base relativa al borde superior del bloque. */
   readonly baseline: number;
 }
 
 export interface RichLayout {
   readonly lines: readonly RichLine[];
-  readonly width: number;
   readonly height: number;
   readonly lineHeight: number;
   readonly ascent: number;
@@ -47,7 +41,6 @@ export interface RichLayout {
 interface RichLayoutOptions {
   readonly width: number;
   readonly size: number;
-  /** Fuente del párrafo: define la altura mínima aunque ningún fragmento la use. */
   readonly font: StandardFont;
   readonly lineHeight?: number;
   readonly align?: TextAlignment;
@@ -55,71 +48,83 @@ interface RichLayoutOptions {
 
 interface Glyph { readonly char: string; readonly run: number; readonly units: number; }
 
+interface Token { readonly space: boolean; readonly glyphs: Glyph[]; units: number; }
+
+interface LineFrame {
+  readonly size: number;
+  readonly align: TextAlignment;
+  readonly available: number;
+  readonly leftOverhang: number;
+}
+
 const TAB_SPACES = 4;
 
-/**
- * Distribuye fragmentos con estilos distintos en líneas. Respeta saltos explícitos y espacios,
- * descarta los espacios de los saltos automáticos y divide palabras que exceden el ancho.
- */
+function fontExtents(fonts: ReadonlySet<StandardFont>, size: number) {
+  const metrics = [...fonts].map(font => measureText("", { font, size }));
+  return {
+    ascent: Math.max(...metrics.map(m => m.ascent)),
+    descent: Math.max(...metrics.map(m => m.descent)),
+    leftOverhang: Math.max(...metrics.map(m => m.leftOverhang)),
+    rightOverhang: Math.max(...metrics.map(m => m.rightOverhang)),
+  };
+}
+
+function usedFonts(runs: readonly TextRun[], paragraphFont: StandardFont, size: number): Set<StandardFont> {
+  const fonts = new Set<StandardFont>([paragraphFont]);
+  for (const run of runs) if (run.text) { resolveFont({ font: run.font, size }); fonts.add(run.font); }
+  return fonts;
+}
+
 export function layoutRuns(runs: readonly TextRun[], options: RichLayoutOptions): RichLayout {
   const width = positive(options.width, "El ancho del texto");
   const { size } = resolveFont({ font: options.font, size: options.size });
-  const fonts = new Set<StandardFont>([options.font]);
-  for (const run of runs) if (run.text) { resolveFont({ font: run.font, size }); fonts.add(run.font); }
-  const metrics = [...fonts].map(font => measureText("", { font, size }));
-  const ascent = Math.max(...metrics.map(m => m.ascent));
-  const descent = Math.max(...metrics.map(m => m.descent));
-  const leftOverhang = Math.max(...metrics.map(m => m.leftOverhang));
-  const rightOverhang = Math.max(...metrics.map(m => m.rightOverhang));
-  const lineHeight = positive(options.lineHeight ?? size * 1.25, "El interlineado");
+  const { ascent, descent, leftOverhang, rightOverhang } = fontExtents(usedFonts(runs, options.font, size), size);
+  const lineHeight = positive(options.lineHeight ?? size * DEFAULT_LINE_HEIGHT_FACTOR, "El interlineado");
   if (lineHeight < ascent + descent) throw new RangeError("El interlineado es menor que la altura de la fuente (acentos y descendentes).");
   const align = validateAlignment(options.align ?? "left");
   const available = width - leftOverhang - rightOverhang;
   if (available <= 0) throw new RangeError("El ancho es insuficiente para la fuente.");
-  const scale = size / 1000;
-  const fits = (units: number) => units * scale <= available + 1e-8;
-
-  const paragraphs = toParagraphs(runs);
-  const lines = paragraphs.flatMap(paragraph => breakLines(paragraph, fits));
-
+  const fits = (units: number) => fitsWithin(unitsToPoints(units, size), available);
+  const lines = toParagraphs(runs).flatMap(paragraph => breakLines(paragraph, fits));
   const height = lines.length ? ascent + descent + (lines.length - 1) * lineHeight : 0;
   finite(height, "La altura del texto");
+  const frame: LineFrame = { size, align, available, leftOverhang };
   return {
-    lines: lines.map((glyphs, index) => {
-      const total = glyphs.reduce((sum, glyph) => sum + glyph.units, 0);
-      const advance = total * scale;
-      const x = leftOverhang + (align === "center" ? (available - advance) / 2 : align === "right" ? available - advance : 0);
-      const segments: RunSegment[] = [];
-      let before = 0;
-      for (let i = 0; i < glyphs.length;) {
-        const run = glyphs[i]!.run;
-        let text = "";
-        let segmentUnits = 0;
-        for (; i < glyphs.length && glyphs[i]!.run === run; i++) { text += glyphs[i]!.char; segmentUnits += glyphs[i]!.units; }
-        const { font, color, link } = runs[run]!;
-        segments.push({ text, font, color, link, x: x + before * scale, width: segmentUnits * scale });
-        before += segmentUnits;
-      }
-      return { segments, x, width: advance, baseline: ascent + index * lineHeight };
-    }),
-    width, height, lineHeight, ascent, descent, size,
+    lines: lines.map((glyphs, index) => placeLine(glyphs, runs, frame, ascent + index * lineHeight)),
+    height, lineHeight, ascent, descent, size,
   };
+}
+
+function placeLine(glyphs: readonly Glyph[], runs: readonly TextRun[], frame: LineFrame, baseline: number): RichLine {
+  const { size, align, available, leftOverhang } = frame;
+  const total = glyphs.reduce((sum, glyph) => sum + glyph.units, 0);
+  const x = leftOverhang + alignOffset(align, available, unitsToPoints(total, size));
+  const segments: RunSegment[] = [];
+  let before = 0;
+  for (let i = 0; i < glyphs.length;) {
+    const run = glyphs[i]!.run;
+    let text = "";
+    let segmentUnits = 0;
+    for (; i < glyphs.length && glyphs[i]!.run === run; i++) { text += glyphs[i]!.char; segmentUnits += glyphs[i]!.units; }
+    const { font, color, link } = runs[run]!;
+    segments.push({ text, font, color, link, x: x + unitsToPoints(before, size), width: unitsToPoints(segmentUnits, size) });
+    before += segmentUnits;
+  }
+  return { segments, x, baseline };
 }
 
 function toParagraphs(runs: readonly TextRun[]): Glyph[][] {
   const normalized = runs.map(run => run.text.normalize("NFC").replace(/\r\n?/g, "\n").replaceAll("\t", " ".repeat(TAB_SPACES)));
   const paragraphs: Glyph[][] = normalized.join("") === "" ? [] : [[]];
   normalized.forEach((text, index) => {
-    const widths = fontMetrics[runs[index]!.font].widths;
+    const font = runs[index]!.font;
     text.split("\n").forEach((rawPiece, pieceIndex) => {
       if (pieceIndex > 0) paragraphs.push([]);
       const paragraph = paragraphs.at(-1) ?? [];
       const piece = pieceIndex === 0 ? joinCombining(paragraph, rawPiece, runs) : rawPiece;
       const bytes = encodeWinAnsi(piece);
       [...piece].forEach((char, i) => {
-        const units = widths[bytes[i]! - 32];
-        if (!units) throw new Error(`Falta la métrica de ${runs[index]!.font} para el byte ${bytes[i]}.`);
-        paragraph.push({ char, run: index, units });
+        paragraph.push({ char, run: index, units: glyphUnits(font, bytes[i]!) });
       });
     });
   });
@@ -133,10 +138,7 @@ function joinCombining(paragraph: Glyph[], piece: string, runs: readonly TextRun
   const char = String.fromCodePoint(first);
   const composed = (previous.char + char).normalize("NFC");
   if ([...composed].length !== 1) return piece;
-  const font = runs[previous.run]!.font;
-  const byte = encodeWinAnsi(composed)[0]!;
-  const units = fontMetrics[font].widths[byte - 32];
-  if (!units) throw new Error(`Falta la métrica de ${font} para el byte ${byte}.`);
+  const units = glyphUnits(runs[previous.run]!.font, encodeWinAnsi(composed)[0]!);
   paragraph[paragraph.length - 1] = { char: composed, run: previous.run, units };
   return piece.slice(char.length);
 }
@@ -168,7 +170,7 @@ function breakLines(paragraph: readonly Glyph[], fits: (units: number) => boolea
         units = token.units;
       } else {
         for (const glyph of token.glyphs) {
-          if (!fits(glyph.units)) throw new RangeError(`El carácter ${glyph.char} no cabe en el ancho disponible.`);
+          if (!fits(glyph.units)) throw new RangeError(`El carácter «${glyph.char}» no cabe en el ancho disponible.`);
           if (current.length && !fits(units + glyph.units)) finishLine();
           current.push(glyph);
           units += glyph.units;
@@ -186,8 +188,6 @@ function breakLines(paragraph: readonly Glyph[], fits: (units: number) => boolea
   if (current.length || !lines.length) lines.push(current);
   return lines;
 }
-
-interface Token { readonly space: boolean; readonly glyphs: Glyph[]; units: number; }
 
 function tokenize(paragraph: readonly Glyph[]): Token[] {
   const tokens: Token[] = [];

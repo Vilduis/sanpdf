@@ -1,36 +1,36 @@
 import { assertNever } from "../../shared/assert.js";
+import { TOLERANCE, fitsWithin } from "../../shared/numbers.js";
 import { LayoutError } from "./types.js";
-import type { Block, Command, FlowItem, TableCell, TableRow, TextItem } from "./types.js";
+import type { Block, BoxPaint, Command, FlowItem, TableCell, TableRow, TextItem } from "./types.js";
 
-/** Fondo y borde de una celda; el fondo propio de la celda tiene prioridad sobre el de la fila. */
+export function rectangle(x: number, y: number, width: number, height: number, paint: BoxPaint): Command {
+  return { kind: "rectangle", x, y, width, height, fill: paint.fill, border: paint.border, borderWidth: paint.borderWidth };
+}
+
 function cellBox(row: TableRow, cell: TableCell, y: number, height: number): Command {
-  return { kind: "rectangle", x: cell.x, y, width: cell.width, height,
-    fill: cell.fill ?? row.fill, border: row.border, borderWidth: row.borderWidth };
+  return rectangle(cell.x, y, cell.width, height, { fill: cell.fill ?? row.fill, border: row.border, borderWidth: row.borderWidth });
 }
 
 export function translate(commands: readonly Command[], x: number, y: number): Command[] {
   return commands.map(command => ({ ...command, x: command.x + x, y: command.y + y }));
 }
 
-/** Altura de un fragmento de texto con count líneas, incluido el padding. */
 export function fragmentHeight(item: TextItem, count: number): number {
   const { layout, padding } = item;
   return padding.top + padding.bottom + (count ? layout.ascent + layout.descent + (count - 1) * layout.lineHeight : 0);
 }
 
-/** Líneas que caben en una altura dada (0 si ni una línea cabe). */
 export function linesThatFit(item: TextItem, height: number): number {
-  const room = height - fragmentHeight(item, 1);
-  return room < -1e-8 ? 0 : Math.floor((room + 1e-8) / item.layout.lineHeight) + 1;
+  const firstLineHeight = fragmentHeight(item, 1);
+  if (!fitsWithin(firstLineHeight, height)) return 0;
+  return Math.floor((height - firstLineHeight + TOLERANCE) / item.layout.lineHeight) + 1;
 }
 
 export function textFragment(item: TextItem, start: number = 0, count: number = item.layout.lines.length): Block {
   const { layout, padding, width } = item;
   const height = fragmentHeight(item, count);
   const commands: Command[] = [];
-  if (height > 0 && (item.fill || item.border)) {
-    commands.push({ kind: "rectangle", x: 0, y: 0, width, height, fill: item.fill, border: item.border, borderWidth: item.borderWidth });
-  }
+  if (height > 0 && (item.fill || item.border)) commands.push(rectangle(0, 0, width, height, item));
   if (start === 0 && item.bookmark !== undefined) commands.push({ kind: "bookmark", x: 0, y: 0, title: item.bookmark });
   if (start === 0 && count > 0) commands.push(...item.lead);
   for (const line of layout.lines.slice(start, start + count)) {
@@ -49,7 +49,6 @@ export function textFragment(item: TextItem, start: number = 0, count: number = 
   return { height, commands };
 }
 
-/** Parte de una fila de tabla: starts/counts indican qué líneas de cada celda se dibujan. */
 export function rowFragment(row: TableRow, starts: readonly number[], counts: readonly number[]): Block {
   const height = Math.max(0, ...row.cells.map((cell, index) => fragmentHeight(cell.item, counts[index] ?? 0)));
   const commands: Command[] = [];
@@ -74,7 +73,6 @@ export function fullRow(row: TableRow): Block {
   return { height: tops.at(-1) ?? 0, commands };
 }
 
-/** Mide un contenedor indivisible; nunca pagina dentro de una fila o cabecera. */
 export function stack(items: readonly FlowItem[]): Block {
   let height = 0;
   const commands: Command[] = [];
@@ -93,7 +91,6 @@ export function stack(items: readonly FlowItem[]): Block {
       case "break":
         throw new LayoutError(item.path, "pageBreak() solo se admite en el contenido principal, fuera de filas, encabezados y pies.");
       case "overlay":
-        // at() solo existe en PDF y añade a la raíz del contenido: nunca llega a una fila, encabezado o pie.
         throw new Error("Error interno: un elemento colocado con at() llegó a un contenedor.");
       default: assertNever(item, "Elemento de flujo desconocido");
     }

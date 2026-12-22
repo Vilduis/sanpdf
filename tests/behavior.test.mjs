@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deflateSync } from "node:zlib";
 import {
   PDF, LayoutError, formatearMonto, montoEnLetras, textoQRSunat, validarRUC,
   TipoComprobante, TipoDocumentoIdentidad,
 } from "sanpdf";
+import { jpeg, latin1 } from "./helpers/common.mjs";
 import { deflate, encodeQR, inflate, layoutText } from "./helpers/internal.mjs";
-import { decodeMatrix } from "./helpers/qr.mjs";
+import { decodeMatrix, qrVersion } from "./helpers/qr.mjs";
 import { readPages, renderPage } from "./helpers/reader.mjs";
 
-const jpeg = new Uint8Array(readFileSync(new URL("./fixtures/rojo-azul.jpg", import.meta.url)));
 const pageText = async bytes => (await readPages(bytes)).map(page => page.text).join("\n");
 
 test("celdas numéricas: sin ruido de coma flotante ni notación exponencial", async () => {
@@ -50,7 +49,7 @@ test("texto: tabulador a espacios, NFC entre fragmentos y caracteres de control"
 test("texto: espacios iniciales y múltiples se conservan; los saltos automáticos descartan los de la costura", () => {
   const doc = new PDF({ compress: false, size: [300, 200], margin: 20 });
   doc.text("    sangría   doble");
-  assert.ok(Buffer.from(doc.toBytes()).toString("latin1").includes(`<${hexOf("    sangría   doble")}>`));
+  assert.ok(latin1(doc.toBytes()).includes(`<${hexOf("    sangría   doble")}>`));
   const style = { size: 12, width: 100 };
   const lines = layoutText("uno dos     tres cuatro cinco seis siete", style).lines.map(line => line.text);
   assert.ok(lines.length > 1);
@@ -228,8 +227,8 @@ test("QR: ECI UTF-8 solo con caracteres no ASCII; el contenido ASCII no cambia",
   for (const text of ["Ñandú €", "Ñ€".repeat(40), "Año 2026 ✓".slice(0, 8)]) {
     for (const level of ["L", "M", "Q", "H"]) assert.equal(decodeMatrix(encodeQR(text, level)), text, `${level}: ${text}`);
   }
-  assert.equal(encodeQR("abcdefghijklmnopq", "L").version, 1);
-  assert.equal(encodeQR("é".repeat(8) + "a", "L").version, 2);
+  assert.equal(qrVersion(encodeQR("abcdefghijklmnopq", "L")), 1);
+  assert.equal(qrVersion(encodeQR("é".repeat(8) + "a", "L")), 2);
   assert.equal(decodeMatrix(encodeQR("é".repeat(8) + "a", "L")), "é".repeat(8) + "a");
   const sunat = textoQRSunat({
     rucEmisor: "20123456786", tipoComprobante: "03", serie: "B001", numero: 12, igv: 18, total: 118,
@@ -374,7 +373,7 @@ test("at(): el recuadro sin relleno ni borde usa un borde negro; el borde por de
   const doc = new PDF({ compress: false, size: [200, 200] });
   doc.at(10, 10).box(50, 50);
   doc.at(80, 10).box(50, 50).fill("#FF0000");
-  const content = Buffer.from(doc.toBytes()).toString("latin1");
+  const content = latin1(doc.toBytes());
   assert.match(content, /0 0 0 RG\n0\.5 w\n/);
   assert.equal(content.split("0 0 0 RG").length - 1, 1);
 });

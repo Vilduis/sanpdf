@@ -1,4 +1,5 @@
-/** Acumula bytes sin depender de Buffer, DOM ni APIs de Node.js. */
+import { asciiBytes } from "./encoding.js";
+
 export class ByteWriter {
   private readonly chunks: Uint8Array[] = [];
   private byteLength = 0;
@@ -14,13 +15,7 @@ export class ByteWriter {
   }
 
   writeAscii(text: string): void {
-    const bytes = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-      if (code > 127) throw new Error("Se esperaba sintaxis PDF ASCII.");
-      bytes[i] = code;
-    }
-    this.write(bytes);
+    this.write(asciiBytes(text));
   }
 
   toBytes(): Uint8Array {

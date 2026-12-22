@@ -596,3 +596,5 @@ Más comandos: `pnpm build`, `pnpm check` (tipos sin emitir) y `pnpm clean`. Usa
 ## Licencia
 
 [MIT](https://github.com/Vilduis/sanpdf/blob/main/LICENSE) © 2026 Vilduis
+
+Las métricas de las fuentes estándar derivan de los AFM de Adobe; el aviso está en [NOTICE](https://github.com/Vilduis/sanpdf/blob/main/NOTICE).

@@ -1,32 +1,24 @@
 import { deflate, inflate } from "../../shared/zlib.js";
-import { PDFDictionary, PDFName, PDFString } from "../../core/objects.js";
+import { PDFDictionary, PDFString, pdfName } from "../../core/objects.js";
 import type { PDFValue } from "../../core/objects.js";
 
-/** @internal Stream de imagen listo para registrarse como XObject. */
 export interface ImageStream {
   readonly entries: Readonly<Record<string, PDFValue>>;
   readonly data: Uint8Array;
 }
 
-/**
- * Imagen JPEG o PNG ya validada. El PDF incluye sus datos una sola vez
- * aunque se dibuje en muchas páginas.
- */
 export class PDFImage {
-  /** @internal */
   constructor(
-    /** Ancho y alto en píxeles, ya con la orientación EXIF aplicada. */
     readonly width: number,
     readonly height: number,
-    /** @internal */ readonly stream: ImageStream,
-    /** @internal */ readonly mask: ImageStream | undefined,
-    /** @internal Orientación EXIF (1–8) con que se dibuja el stream. */ readonly orientation: number = 1,
+    readonly stream: ImageStream,
+    readonly mask: ImageStream | undefined,
+    readonly orientation: number = 1,
   ) {
     Object.freeze(this);
   }
 }
 
-/** Lee un JPEG o PNG. Los datos se copian: modificar los bytes después no altera la imagen. */
 export function loadImage(bytes: Uint8Array): PDFImage {
   if (!(bytes instanceof Uint8Array)) throw new TypeError("La imagen debe ser un Uint8Array con el contenido del archivo.");
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return parseJPEG(bytes.slice());
@@ -34,13 +26,12 @@ export function loadImage(bytes: Uint8Array): PDFImage {
   throw new Error("Formato de imagen no soportado. Usa JPEG o PNG.");
 }
 
-const name = (value: string) => new PDFName(value);
 const u16 = (bytes: Uint8Array, offset: number) => (bytes[offset]! << 8) | bytes[offset + 1]!;
 const u32 = (bytes: Uint8Array, offset: number) => ((bytes[offset]! << 24) | (bytes[offset + 1]! << 16) | (bytes[offset + 2]! << 8) | bytes[offset + 3]!) >>> 0;
 
 function checkSize(width: number, height: number): void {
   if (!width || !height) throw new Error("La imagen no tiene dimensiones válidas.");
-  if (width * height > 100_000_000) throw new RangeError("La imagen excede 100 megapíxeles.");
+  if (width * height > MAX_PIXELS) throw new RangeError("La imagen excede 100 megapíxeles.");
 }
 
 function parseJPEG(bytes: Uint8Array): PDFImage {
@@ -72,11 +63,10 @@ function parseJPEG(bytes: Uint8Array): PDFImage {
   const colorSpace = { 1: "DeviceGray", 3: "DeviceRGB", 4: "DeviceCMYK" }[frame.components];
   if (!colorSpace) throw new Error(`JPEG no soportado: ${frame.components} componentes de color.`);
   const entries: Record<string, PDFValue> = {
-    Type: name("XObject"), Subtype: name("Image"), Width: frame.width, Height: frame.height,
-    ColorSpace: name(colorSpace), BitsPerComponent: 8, Filter: name("DCTDecode"),
+    Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: frame.width, Height: frame.height,
+    ColorSpace: pdfName(colorSpace), BitsPerComponent: 8, Filter: pdfName("DCTDecode"),
   };
-  // Photoshop guarda CMYK invertido y lo indica con el segmento Adobe.
-  if (frame.components === 4 && adobe) entries.Decode = [1, 0, 1, 0, 1, 0, 1, 0];
+  if (frame.components === 4 && adobe) entries.Decode = ADOBE_INVERTED_CMYK_DECODE;
   const turned = orientation >= 5;
   return new PDFImage(turned ? frame.height : frame.width, turned ? frame.width : frame.height, { entries, data: bytes }, undefined, orientation);
 }
@@ -106,6 +96,8 @@ function exifOrientation(bytes: Uint8Array, start: number, end: number): number 
   return undefined;
 }
 
+const ADOBE_INVERTED_CMYK_DECODE = [1, 0, 1, 0, 1, 0, 1, 0];
+const MAX_PIXELS = 100_000_000;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const DEPTHS: Record<number, readonly number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
@@ -169,19 +161,22 @@ function parsePNG(bytes: Uint8Array): PDFImage {
   const { width, height, depth, colorType } = header;
   const colors = CHANNELS[colorType]!;
   const colorSpace: PDFValue = colorType === 3 && palette
-    ? [name("Indexed"), name("DeviceRGB"), palette.length / 3 - 1, new PDFString(palette)]
-    : name(colorType === 0 || colorType === 4 ? "DeviceGray" : "DeviceRGB");
-  const base = { Type: name("XObject"), Subtype: name("Image"), Width: width, Height: height, ColorSpace: colorSpace };
+    ? [pdfName("Indexed"), pdfName("DeviceRGB"), palette.length / 3 - 1, new PDFString(palette)]
+    : pdfName(colorType === 0 || colorType === 4 ? "DeviceGray" : "DeviceRGB");
+  const base = { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height, ColorSpace: colorSpace };
 
-  // Sin transparencia ni entrelazado, PDF interpreta directamente los datos PNG comprimidos.
-  if (!header.interlaced && colorType <= 3 && !transparency) {
+  if (isDirectlyEmbeddable(header, transparency)) {
     return new PDFImage(width, height, {
-      entries: { ...base, BitsPerComponent: depth, Filter: name("FlateDecode"),
+      entries: { ...base, BitsPerComponent: depth, Filter: pdfName("FlateDecode"),
         DecodeParms: new PDFDictionary({ Predictor: 15, Colors: colors, BitsPerComponent: depth, Columns: width }) },
       data: compressed,
     }, undefined);
   }
   return decodedPNG(header, inflate(compressed), base, palette, transparency);
+}
+
+function isDirectlyEmbeddable(header: PNGHeader, transparency: Uint8Array | undefined): boolean {
+  return !header.interlaced && header.colorType <= 3 && !transparency;
 }
 
 function concat(chunks: readonly Uint8Array[]): Uint8Array {
@@ -191,9 +186,11 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
   return result;
 }
 
-/** Deshace filtros y entrelazado; separa el canal alfa en una máscara SMask. */
-function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDFValue>,
-  palette: Uint8Array | undefined, transparency: Uint8Array | undefined): PDFImage {
+function hasAlphaChannel(colorType: number): boolean {
+  return colorType === 4 || colorType === 6;
+}
+
+function unpackSamples(header: PNGHeader, raw: Uint8Array): Uint8Array {
   const { width, height, depth, colorType } = header;
   const channels = CHANNELS[colorType]!;
   const sampleBytes = depth === 16 ? 2 : 1;
@@ -201,7 +198,6 @@ function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDF
   const filterBytes = Math.max(1, pixelBits >> 3);
   const samples = new Uint8Array(width * height * channels * sampleBytes);
   let position = 0;
-
   for (const [x0, y0, dx, dy] of header.interlaced ? ADAM7 : [[0, 0, 1, 1] as const]) {
     const passWidth = Math.ceil((width - x0) / dx);
     const passHeight = Math.ceil((height - y0) / dy);
@@ -232,20 +228,33 @@ function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDF
       previous = current;
     }
   }
+  return samples;
+}
 
+interface SeparatedChannels {
+  readonly color: Uint8Array;
+  readonly alpha: Uint8Array;
+  readonly alphaDepth: number;
+  readonly opaque: boolean;
+}
+
+function separateAlpha(header: PNGHeader, samples: Uint8Array, palette: Uint8Array | undefined,
+  transparency: Uint8Array | undefined): SeparatedChannels {
+  const { width, height, depth, colorType } = header;
+  const channels = CHANNELS[colorType]!;
+  const sampleBytes = depth === 16 ? 2 : 1;
   const pixels = width * height;
-  const colorChannels = colorType === 4 || colorType === 6 ? channels - 1 : channels;
-  const alphaDepth = colorType === 4 || colorType === 6 ? depth : 8;
+  const colorChannels = hasAlphaChannel(colorType) ? channels - 1 : channels;
+  const alphaDepth = hasAlphaChannel(colorType) ? depth : 8;
   const alpha = new Uint8Array(pixels * (alphaDepth === 16 ? 2 : 1));
   const color = new Uint8Array(pixels * colorChannels * sampleBytes);
-  const maximum = (1 << depth) - 1;
   const paletteSize = palette ? palette.length / 3 : 0;
   let opaque = true;
 
   for (let pixel = 0; pixel < pixels; pixel++) {
     const source = pixel * channels * sampleBytes;
     color.set(samples.subarray(source, source + colorChannels * sampleBytes), pixel * colorChannels * sampleBytes);
-    if (colorType === 4 || colorType === 6) {
+    if (hasAlphaChannel(colorType)) {
       const a = source + colorChannels * sampleBytes;
       if (alphaDepth === 16) { alpha[pixel * 2] = samples[a]!; alpha[pixel * 2 + 1] = samples[a + 1]!; }
       else alpha[pixel] = samples[a]!;
@@ -271,16 +280,26 @@ function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDF
     alpha[pixel] = visible ? 255 : 0;
     if (!visible) opaque = false;
   }
+  return { color, alpha, alphaDepth, opaque };
+}
 
-  // Gris de 1, 2 o 4 bits se expande a 8 bits; los índices de paleta se conservan.
-  if (colorType === 0 && depth < 8) for (let i = 0; i < color.length; i++) color[i] = Math.round(color[i]! * 255 / maximum);
+function expandLowDepthGray(color: Uint8Array, depth: number): void {
+  const maximum = (1 << depth) - 1;
+  for (let i = 0; i < color.length; i++) color[i] = Math.round(color[i]! * 255 / maximum);
+}
+
+function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDFValue>,
+  palette: Uint8Array | undefined, transparency: Uint8Array | undefined): PDFImage {
+  const { width, height, depth, colorType } = header;
+  const { color, alpha, alphaDepth, opaque } = separateAlpha(header, unpackSamples(header, raw), palette, transparency);
+  if (colorType === 0 && depth < 8) expandLowDepthGray(color, depth);
   const mask: ImageStream | undefined = opaque ? undefined : {
-    entries: { Type: name("XObject"), Subtype: name("Image"), Width: width, Height: height,
-      ColorSpace: name("DeviceGray"), BitsPerComponent: alphaDepth, Filter: name("FlateDecode") },
+    entries: { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height,
+      ColorSpace: pdfName("DeviceGray"), BitsPerComponent: alphaDepth, Filter: pdfName("FlateDecode") },
     data: deflate(alpha),
   };
   return new PDFImage(width, height, {
-    entries: { ...base, BitsPerComponent: depth === 16 ? 16 : 8, Filter: name("FlateDecode") },
+    entries: { ...base, BitsPerComponent: depth === 16 ? 16 : 8, Filter: pdfName("FlateDecode") },
     data: deflate(color),
   }, mask);
 }

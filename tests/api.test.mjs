@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import jsQR from "jsqr";
 import { PDF, LayoutError } from "sanpdf";
-import { layoutText } from "./helpers/internal.mjs";
-import { readPages, renderPage, withPDF } from "./helpers/reader.mjs";
-
-const jpeg = new Uint8Array(readFileSync(new URL("./fixtures/rojo-azul.jpg", import.meta.url)));
-const latin1 = bytes => Buffer.from(bytes).toString("latin1");
-const near = (actual, expected, tolerance = 40) => actual.every((value, index) => Math.abs(value - expected[index]) <= tolerance);
-
-const find = (page, text) => page.items.find(item => item.str === text);
+import { find, jpeg, latin1, near } from "./helpers/common.mjs";
+import { measureText } from "./helpers/internal.mjs";
+import { readPages, renderPage } from "./helpers/reader.mjs";
 
 test("heading: negrita con tamaño por nivel y nivel validado", async () => {
   const doc = new PDF({ size: [400, 300], margin: 20 });
@@ -110,7 +104,7 @@ test("at(): no mueve el flujo y coloca texto en coordenadas de página", async (
   const [marked] = await readPages(build(true).toBytes());
   assert.deepEqual(find(marked, "Segundo").transform, find(plain, "Segundo").transform);
   assert.ok(Math.abs(find(marked, "Marca libre").transform[4] - 150) < 1);
-  const { ascent } = layoutText("Marca libre", { width: 14400, size: 12, font: "Helvetica-Bold" });
+  const { ascent } = measureText("Marca libre", { size: 12, font: "Helvetica-Bold" });
   assert.ok(Math.abs(marked.height - find(marked, "Marca libre").transform[5] - (200 + ascent)) < 0.01);
   // La caja con ancho ajusta las líneas dentro de 80 pt y alinea a la derecha.
   const boxed = marked.items.filter(item => /Caja|ajustada|texto|largo/.test(item.str));

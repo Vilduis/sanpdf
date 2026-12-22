@@ -14,10 +14,6 @@ import { columnWidths } from "./columns.js";
 import { LayoutError } from "./types.js";
 import type { Command, FlowItem, MeasureContext } from "./types.js";
 
-/**
- * Convierte un nodo del modelo en elementos de flujo medidos. Cada feature mide sus propios
- * nodos; aquí solo se despacha y se resuelven los contenedores (column, row, space).
- */
 export function measure(node: Node, width: number, inherited: TextStyle, path: string, context: MeasureContext): FlowItem[] {
   try {
     const style: TextStyle = "style" in node ? { ...inherited, ...node.style } : inherited;
@@ -41,12 +37,15 @@ export function measure(node: Node, width: number, inherited: TextStyle, path: s
   }
 }
 
+function isOutOfFlow(node: Node): boolean {
+  return node.kind === "placed";
+}
+
 function measureColumn(node: ColumnNode, width: number, style: TextStyle, path: string, context: MeasureContext): FlowItem[] {
   let flowing = false;
   return node.children.flatMap((child, index): FlowItem[] => {
     const items = measure(child, width, style, `${path}.column[${index + 1}]`, context);
-    // Lo colocado con at() no ocupa espacio: tampoco añade separación.
-    if (child.kind === "placed") return items;
+    if (isOutOfFlow(child)) return items;
     if (child.kind === "space") { flowing = false; return items; }
     const gap: FlowItem[] = flowing ? [{ kind: "atomic", path, height: node.gap, commands: [] }] : [];
     flowing = true;
@@ -54,7 +53,6 @@ function measureColumn(node: ColumnNode, width: number, style: TextStyle, path: 
   });
 }
 
-/** Una fila es indivisible: su altura es la del elemento más alto. */
 function measureRow(node: RowNode, width: number, style: TextStyle, path: string, context: MeasureContext): FlowItem[] {
   const widths = columnWidths(node.children.map(child => child.width), width, node.gap);
   const commands: Command[] = [];

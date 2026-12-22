@@ -1,7 +1,19 @@
+const ASCII_MAX = 127;
+
 export function toHex(bytes: Uint8Array): string {
   let result = "";
   for (const byte of bytes) result += byte.toString(16).padStart(2, "0");
   return result.toUpperCase();
+}
+
+export function asciiBytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code > ASCII_MAX) throw new Error("Se esperaba sintaxis PDF ASCII.");
+    bytes[i] = code;
+  }
+  return bytes;
 }
 
 export function hasLoneSurrogate(text: string): boolean {
@@ -16,7 +28,6 @@ export function hasLoneSurrogate(text: string): boolean {
   return false;
 }
 
-/** Cadenas de metadatos PDF: UTF-16BE con BOM, distintas del texto de página. */
 export function utf16be(text: string): Uint8Array {
   if (hasLoneSurrogate(text)) throw new Error("Unicode inválido en los metadatos.");
   const bytes = new Uint8Array(2 + text.length * 2);

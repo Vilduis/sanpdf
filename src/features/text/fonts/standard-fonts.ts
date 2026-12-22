@@ -1,25 +1,4 @@
-export type StandardFont =
-  | "Helvetica" | "Helvetica-Bold" | "Helvetica-Oblique" | "Helvetica-BoldOblique"
-  | "Times-Roman" | "Times-Bold" | "Times-Italic" | "Times-BoldItalic"
-  | "Courier" | "Courier-Bold" | "Courier-Oblique" | "Courier-BoldOblique";
-
-interface StandardFontNames {
-  readonly Helvetica: "Helvetica";
-  readonly HelveticaBold: "Helvetica-Bold";
-  readonly HelveticaOblique: "Helvetica-Oblique";
-  readonly HelveticaBoldOblique: "Helvetica-BoldOblique";
-  readonly TimesRoman: "Times-Roman";
-  readonly TimesBold: "Times-Bold";
-  readonly TimesItalic: "Times-Italic";
-  readonly TimesBoldItalic: "Times-BoldItalic";
-  readonly Courier: "Courier";
-  readonly CourierBold: "Courier-Bold";
-  readonly CourierOblique: "Courier-Oblique";
-  readonly CourierBoldOblique: "Courier-BoldOblique";
-}
-
-/** Las 12 fuentes estándar de PDF disponibles sin incrustar. */
-export const StandardFonts: StandardFontNames = Object.freeze({
+export const StandardFonts = {
   Helvetica: "Helvetica",
   HelveticaBold: "Helvetica-Bold",
   HelveticaOblique: "Helvetica-Oblique",
@@ -32,7 +11,10 @@ export const StandardFonts: StandardFontNames = Object.freeze({
   CourierBold: "Courier-Bold",
   CourierOblique: "Courier-Oblique",
   CourierBoldOblique: "Courier-BoldOblique",
-});
+} as const;
+
+/** Una de las 12 fuentes estándar de PDF, disponibles sin incrustarlas: Helvetica, Times y Courier en sus variantes. */
+export type StandardFont = (typeof StandardFonts)[keyof typeof StandardFonts];
 
 const STANDARD_FONTS: ReadonlySet<string> = new Set<StandardFont>(Object.values(StandardFonts));
 
@@ -41,6 +23,6 @@ function isStandardFont(value: unknown): value is StandardFont {
 }
 
 export function validateFont(font: StandardFont): StandardFont {
-  if (!isStandardFont(font)) throw new RangeError(`Fuente estándar no admitida: ${String(font)}`);
+  if (!isStandardFont(font)) throw new RangeError(`Fuente estándar no admitida: "${String(font)}".`);
   return font;
 }

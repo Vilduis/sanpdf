@@ -4,7 +4,6 @@ import type { ImageNode } from "./image.model.js";
 
 interface Size { readonly width: number; readonly height: number; }
 
-/** Tamaño final respetando la proporción; si excede el ancho disponible, se reduce proporcionalmente. */
 export function imageSize(node: ImageNode, available: number): Size {
   const ratio = node.image.width / node.image.height;
   let size: Size;

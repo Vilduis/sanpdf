@@ -24,6 +24,11 @@ interface NumberCommand {
   readonly format: string;
   readonly style: TextStyle;
 }
+export interface BoxPaint {
+  readonly fill: RGBColor | undefined;
+  readonly border: RGBColor | undefined;
+  readonly borderWidth: number;
+}
 interface RectangleCommand {
   readonly kind: "rectangle";
   readonly x: number;
@@ -38,7 +43,6 @@ interface LineCommand {
   readonly kind: "line";
   readonly x: number;
   readonly y: number;
-  /** Desplazamiento desde el punto inicial hasta el final. */
   readonly dx: number;
   readonly dy: number;
   readonly thickness: number;
@@ -92,7 +96,6 @@ export interface TextItem {
   readonly borderWidth: number;
   readonly keepTogether: boolean;
   readonly bookmark: string | undefined;
-  /** Comandos que acompañan solo al primer fragmento (por ejemplo, la viñeta de una lista). */
   readonly lead: readonly Command[];
 }
 export interface TableCell {
@@ -101,7 +104,6 @@ export interface TableCell {
   readonly item: TextItem;
   readonly row: number;
   readonly rowSpan: number;
-  /** Fondo propio de la celda; sustituye al de la fila. */
   readonly fill: RGBColor | undefined;
 }
 export interface TableRow {
@@ -119,9 +121,7 @@ export interface TableItem {
   readonly rows: readonly TableRow[];
   readonly bodyCount: number;
 }
-/** Salto de página forzado. */
 interface BreakItem { readonly kind: "break"; readonly path: string; }
-/** Comandos en coordenadas absolutas de la página actual; no ocupan espacio en el flujo. */
 interface OverlayItem { readonly kind: "overlay"; readonly path: string; readonly commands: readonly Command[]; }
 export type FlowItem = AtomicItem | TextItem | TableItem | BreakItem | OverlayItem;
 export interface PagePlan {
@@ -136,6 +136,10 @@ export interface MeasureContext {
   readonly marginRight: number;
 }
 
+/**
+ * Error de maquetación: el contenido no cabe o está mal definido. `path` indica el elemento, por ejemplo
+ * `documento.content.column[3]`.
+ */
 export class LayoutError extends Error {
   constructor(readonly path: string, message: string) {
     super(`${path}: ${message}`);

@@ -1,12 +1,11 @@
-import { PDFDictionary, PDFName, PDFReference, PDFStream, PDFString } from "./objects.js";
+import { PDFDictionary, PDFName, PDFReference, PDFStream, PDFString, pdfName } from "./objects.js";
 import type { PDFValue } from "./objects.js";
 import { ByteWriter } from "../shared/byte-writer.js";
 import { toHex } from "../shared/encoding.js";
 import { pdfNumber } from "../shared/numbers.js";
 
-function name(value: string): string {
-  const validated = new PDFName(value);
-  return "/" + validated.value.replace(/[#%()/<>\[\]{}]/g,
+function writeName(value: string): string {
+  return "/" + pdfName(value).value.replace(/[#%()/<>\[\]{}]/g,
     (char) => `#${char.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
@@ -14,7 +13,7 @@ export function writeObject(writer: ByteWriter, value: PDFValue): void {
   if (value === null) writer.writeAscii("null");
   else if (typeof value === "boolean") writer.writeAscii(String(value));
   else if (typeof value === "number") writer.writeAscii(pdfNumber(value));
-  else if (value instanceof PDFName) writer.writeAscii(name(value.value));
+  else if (value instanceof PDFName) writer.writeAscii(writeName(value.value));
   else if (value instanceof PDFReference) writer.writeAscii(`${value.id} 0 R`);
   else if (value instanceof PDFString) writer.writeAscii(`<${toHex(value.bytes)}>`);
   else if (value instanceof PDFStream) {
@@ -27,7 +26,7 @@ export function writeObject(writer: ByteWriter, value: PDFValue): void {
   } else if (value instanceof PDFDictionary) {
     writer.writeAscii("<<");
     for (const [key, item] of value.entries) {
-      writer.writeAscii(`\n${name(key)} `);
+      writer.writeAscii(`\n${writeName(key)} `);
       writeObject(writer, item);
     }
     writer.writeAscii("\n>>");

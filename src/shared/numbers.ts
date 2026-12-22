@@ -1,3 +1,12 @@
+const PDF_DECIMALS = 6;
+const PDF_MAX_MAGNITUDE = 1e21;
+
+export const TOLERANCE = 1e-8;
+
+export function fitsWithin(value: number, capacity: number): boolean {
+  return value <= capacity + TOLERANCE;
+}
+
 export function finite(value: number, label: string): number {
   if (typeof value !== "number") throw new TypeError(`${label} debe ser un número.`);
   if (!Number.isFinite(value)) throw new RangeError(`${label} debe ser un número finito.`);
@@ -10,18 +19,9 @@ export function positive(value: number, label: string): number {
   return value;
 }
 
-// PDF no admite notación exponencial. Se conservan hasta seis decimales.
-export function pdfNumber(value: number): string {
-  finite(value, "El número PDF");
-  if (Math.abs(value) >= 1e21) {
-    throw new RangeError("El número excede el rango admitido por el escritor PDF.");
-  }
-  return value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "").replace(/^-0$/, "0");
-}
-
 export function nonNegative(value: number, label: string): number {
   finite(value, label);
-  if (value < 0) throw new RangeError(`${label} no puede ser negativo.`);
+  if (value < 0) throw new RangeError(`${label} debe ser cero o mayor.`);
   return value;
 }
 
@@ -29,6 +29,18 @@ export function integer(value: number, label: string): number {
   finite(value, label);
   if (!Number.isInteger(value)) throw new RangeError(`${label} debe ser un número entero.`);
   return value;
+}
+
+export function coordinates(x: number, y: number): { readonly x: number; readonly y: number } {
+  return { x: finite(x, "x"), y: finite(y, "y") };
+}
+
+export function pdfNumber(value: number): string {
+  finite(value, "El número PDF");
+  if (Math.abs(value) >= PDF_MAX_MAGNITUDE) {
+    throw new RangeError("El número excede el rango admitido por el escritor PDF.");
+  }
+  return value.toFixed(PDF_DECIMALS).replace(/0+$/, "").replace(/\.$/, "").replace(/^-0$/, "0");
 }
 
 export function decimalString(value: number): string {

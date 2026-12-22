@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PDF, LayoutError, rgb } from "sanpdf";
-import { readPages, withPDF } from "./helpers/reader.mjs";
+import { readPages } from "./helpers/reader.mjs";
 
 test("composición: tabla multipágina repite encabezados sin perder ni duplicar filas", async () => {
   const doc = new PDF({ title: "Inventario", size: [360, 300], margin: 24 });

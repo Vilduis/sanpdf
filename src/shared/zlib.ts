@@ -1,6 +1,3 @@
-// Implementación propia de zlib/deflate (RFC 1950 y 1951), síncrona y sin dependencias.
-// Se usa para FlateDecode en streams PDF y para leer los datos IDAT de las imágenes PNG.
-
 const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
 const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
 const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
@@ -11,15 +8,17 @@ const fixedLiteralLengths = Uint8Array.from({ length: 288 }, (_, symbol) =>
   symbol < 144 ? 8 : symbol < 256 ? 9 : symbol < 280 ? 7 : 8);
 const fixedDistanceLengths = new Uint8Array(30).fill(5);
 
+const ADLER_MODULUS = 65521;
+const ADLER_BATCH = 5552;
+
 function adler32(bytes: Uint8Array): number {
   let a = 1;
   let b = 0;
   for (let i = 0; i < bytes.length;) {
-    // 5552 es el máximo de sumas antes de que b pueda desbordar 2^32.
-    const end = Math.min(i + 5552, bytes.length);
+    const end = Math.min(i + ADLER_BATCH, bytes.length);
     for (; i < end; i++) { a += bytes[i]!; b += a; }
-    a %= 65521;
-    b %= 65521;
+    a %= ADLER_MODULUS;
+    b %= ADLER_MODULUS;
   }
   return (b * 65536 + a) >>> 0;
 }
@@ -72,7 +71,6 @@ class BitReader {
   }
 
   alignedOffset(): number {
-    // Los bits sobrantes del último byte leído se descartan.
     this.buffer = 0;
     this.available = 0;
     return this.position;
@@ -142,7 +140,6 @@ function dynamicTables(reader: BitReader): [Huffman, Huffman] {
   return [huffman(lengths.subarray(0, literalCount)), huffman(lengths.subarray(literalCount))];
 }
 
-/** Descomprime un stream zlib completo y verifica su suma Adler-32. */
 export function inflate(bytes: Uint8Array): Uint8Array {
   if (bytes.length < 6) throw new Error("Datos zlib incompletos.");
   const cmf = bytes[0]!;
@@ -194,19 +191,26 @@ class BitWriter {
   toBytes(): Uint8Array { this.align(); return this.output.toBytes(); }
 }
 
-/** Longitudes Huffman limitadas: si el árbol excede el límite, suaviza frecuencias y repite. */
-function codeLengths(frequencies: ArrayLike<number>, limit: number): Uint8Array {
-  const freq = Array.from(frequencies);
-  // Deflate exige al menos un bit por código; dos símbolos evitan árboles degenerados.
+interface HuffmanNode { weight: number; symbols: number[]; }
+
+function ensureTwoSymbols(freq: number[]): void {
   let used = freq.filter(Boolean).length;
   for (let symbol = 0; used < 2; symbol++) if (!freq[symbol]) { freq[symbol] = 1; used++; }
+}
+
+function byWeightThenSymbol(a: HuffmanNode, b: HuffmanNode): number {
+  return a.weight - b.weight || a.symbols[0]! - b.symbols[0]!;
+}
+
+function codeLengths(frequencies: ArrayLike<number>, limit: number): Uint8Array {
+  const freq = Array.from(frequencies);
+  ensureTwoSymbols(freq);
   for (;;) {
     const lengths = new Uint8Array(freq.length);
-    const nodes: { weight: number; symbols: number[] }[] = [];
+    const nodes: HuffmanNode[] = [];
     freq.forEach((weight, symbol) => { if (weight) nodes.push({ weight, symbols: [symbol] }); });
-    // Orden estable: la salida es determinista para la misma entrada.
     while (nodes.length > 1) {
-      nodes.sort((a, b) => a.weight - b.weight || a.symbols[0]! - b.symbols[0]!);
+      nodes.sort(byWeightThenSymbol);
       const a = nodes.shift()!;
       const b = nodes.shift()!;
       for (const symbol of a.symbols) lengths[symbol]!++;
@@ -218,7 +222,6 @@ function codeLengths(frequencies: ArrayLike<number>, limit: number): Uint8Array 
   }
 }
 
-/** Códigos canónicos invertidos, listos para escribirse del bit menos significativo al más. */
 function canonicalCodes(lengths: Uint8Array): Uint16Array {
   const counts = new Uint16Array(16);
   for (const length of lengths) if (length) counts[length]!++;
@@ -257,7 +260,6 @@ function distanceSymbol(distance: number): number {
 }
 
 interface Block {
-  /** Literales (0–255) o longitudes (256 + longitud); distancias en paralelo. */
   readonly values: Int32Array;
   readonly distances: Int32Array;
   readonly count: number;
@@ -344,7 +346,6 @@ function writeSymbols(writer: BitWriter, block: Block, literalLengths: Uint8Arra
   writer.bits(literalCodes[256]!, literalLengths[256]!);
 }
 
-/** Codificación RLE de las longitudes con los símbolos 16, 17 y 18. */
 function runLengths(lengths: Uint8Array): { symbol: number; extra: number; bits: number }[] {
   const result: { symbol: number; extra: number; bits: number }[] = [];
   for (let i = 0; i < lengths.length;) {
@@ -443,7 +444,6 @@ function writeBlock(writer: BitWriter, input: Uint8Array, block: Block, last: bo
   }
 }
 
-/** Comprime en formato zlib (el que espera FlateDecode). Salida determinista. */
 export function deflate(input: Uint8Array): Uint8Array {
   const writer = new BitWriter();
   writer.bits(0x78, 8);

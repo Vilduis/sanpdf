@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PDF, LayoutError } from "sanpdf";
-import { readPages, withPDF } from "./helpers/reader.mjs";
+import { find, latin1 } from "./helpers/common.mjs";
+import { readPages } from "./helpers/reader.mjs";
 
-const latin1 = bytes => new TextDecoder("latin1").decode(bytes);
 const WINANSI_BULLET = "\x95";
 
 /** Textos dibujados (x, y, texto) leídos de un PDF sin comprimir: pdf.js fusiona textos contiguos. */
@@ -14,7 +14,6 @@ function textOps(bytes) {
     text: String.fromCharCode(...(hex.match(/../g) ?? []).map(byte => parseInt(byte, 16))),
   }));
 }
-const find = (page, text) => page.items.find(item => item.str === text);
 
 test("pageBreak: inicia una página nueva sin crear páginas vacías", async () => {
   const doc = new PDF({ size: "A5" });

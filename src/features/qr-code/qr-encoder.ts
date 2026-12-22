@@ -1,13 +1,8 @@
-// Codificador QR (ISO/IEC 18004) propio: modos numérico, alfanumérico y bytes UTF-8,
-// versiones 1–40, cuatro niveles de corrección y selección automática de máscara.
-
-/** L ≈ 7 %, M ≈ 15 %, Q ≈ 25 %, H ≈ 30 % de datos recuperables. */
+/** Nivel de corrección de errores de un QR: `"L"` (7 %), `"M"` (15 %), `"Q"` (25 %) o `"H"` (30 %) de datos recuperables. */
 export type QRErrorCorrection = "L" | "M" | "Q" | "H";
 
 export interface QRMatrix {
   readonly size: number;
-  readonly version: number;
-  /** true = módulo oscuro; indexado como modules[fila][columna]. */
   readonly modules: readonly (readonly boolean[])[];
 }
 
@@ -28,12 +23,21 @@ const ECC_BLOCKS = [
   [-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81],
 ];
 
+const GF256_POLYNOMIAL = 0x11d;
+const VERSION_INFO_POLYNOMIAL = 0x1f25;
+const FORMAT_INFO_POLYNOMIAL = 0x537;
+const FORMAT_INFO_MASK = 0x5412;
+
 const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 interface Mode { readonly indicator: number; readonly countBits: readonly [number, number, number]; }
 const NUMERIC: Mode = { indicator: 1, countBits: [10, 12, 14] };
 const ALPHA: Mode = { indicator: 2, countBits: [9, 11, 13] };
 const BYTE: Mode = { indicator: 4, countBits: [8, 16, 16] };
+
+function countBitsFor(mode: Mode, version: number): number {
+  return mode.countBits[version < 10 ? 0 : version < 27 ? 1 : 2];
+}
 
 function rawModules(version: number): number {
   let result = (16 * version + 128) * version + 64;
@@ -97,11 +101,10 @@ function utf8(text: string): number[] {
   return bytes;
 }
 
-// Reed-Solomon sobre GF(2^8) con el polinomio 0x11D.
 function multiply(x: number, y: number): number {
   let z = 0;
   for (let i = 7; i >= 0; i--) {
-    z = (z << 1) ^ ((z >>> 7) * 0x11d);
+    z = (z << 1) ^ ((z >>> 7) * GF256_POLYNOMIAL);
     z ^= ((y >>> i) & 1) * x;
   }
   return z;
@@ -201,7 +204,7 @@ function drawFunctionPatterns(grid: Grid): void {
   drawFormat(grid, 0, 0);
   if (version >= 7) {
     let rem = version;
-    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * VERSION_INFO_POLYNOMIAL);
     const bits = (version << 12) | rem;
     for (let i = 0; i < 18; i++) {
       const dark = ((bits >>> i) & 1) === 1;
@@ -216,8 +219,8 @@ function drawFunctionPatterns(grid: Grid): void {
 function drawFormat(grid: Grid, levelFormat: number, mask: number): void {
   const data = (levelFormat << 3) | mask;
   let rem = data;
-  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
-  const bits = ((data << 10) | rem) ^ 0x5412;
+  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * FORMAT_INFO_POLYNOMIAL);
+  const bits = ((data << 10) | rem) ^ FORMAT_INFO_MASK;
   const bit = (i: number) => ((bits >>> i) & 1) === 1;
   const size = grid.size;
   for (let i = 0; i <= 5; i++) grid.set(8, i, bit(i));
@@ -266,7 +269,6 @@ function applyMask(grid: Grid, mask: number): void {
   }
 }
 
-/** Penalizaciones de la norma: rachas, bloques 2×2, patrones de localizador y balance. */
 function penalty(grid: Grid): number {
   const { size, modules } = grid;
   let score = 0;
@@ -302,7 +304,7 @@ function penalty(grid: Grid): number {
 
 function qrLevel(errorCorrection: QRErrorCorrection): { ordinal: number; format: number } {
   if (typeof errorCorrection !== "string" || !Object.hasOwn(LEVELS, errorCorrection)) {
-    throw new RangeError(`Nivel de corrección QR inválido: ${String(errorCorrection)}. Usa L, M, Q o H.`);
+    throw new RangeError(`Nivel de corrección QR inválido: "${String(errorCorrection)}". Usa L, M, Q o H.`);
   }
   return LEVELS[errorCorrection];
 }
@@ -312,7 +314,6 @@ export function validateErrorCorrection(errorCorrection: QRErrorCorrection): QRE
   return errorCorrection;
 }
 
-/** Codifica texto en la versión más pequeña posible para el nivel de corrección indicado. */
 export function encodeQR(text: string, errorCorrection: QRErrorCorrection = "M"): QRMatrix {
   if (typeof text !== "string" || text.length === 0) throw new Error("El contenido del código QR no puede estar vacío.");
   const settings = qrLevel(errorCorrection);
@@ -322,7 +323,7 @@ export function encodeQR(text: string, errorCorrection: QRErrorCorrection = "M")
   let capacity = 0;
   let used = 0;
   for (; version <= 40; version++) {
-    const countBits = content.mode.countBits[version < 10 ? 0 : version < 27 ? 1 : 2];
+    const countBits = countBitsFor(content.mode, version);
     capacity = dataCodewords(version, level) * 8;
     used = (content.eci ? ECI_BITS : 0) + 4 + countBits + content.data.values.length;
     if (content.count < 2 ** countBits && used <= capacity) break;
@@ -336,7 +337,7 @@ export function encodeQR(text: string, errorCorrection: QRErrorCorrection = "M")
     bits.push(ECI_UTF8, 8);
   }
   bits.push(content.mode.indicator, 4);
-  bits.push(content.count, content.mode.countBits[version < 10 ? 0 : version < 27 ? 1 : 2]);
+  bits.push(content.count, countBitsFor(content.mode, version));
   bits.values.push(...content.data.values);
   bits.push(0, Math.min(4, capacity - bits.values.length));
   bits.push(0, (8 - bits.values.length % 8) % 8);
@@ -360,5 +361,5 @@ export function encodeQR(text: string, errorCorrection: QRErrorCorrection = "M")
   }
   applyMask(grid, best);
   drawFormat(grid, settings.format, best);
-  return { size: grid.size, version, modules: grid.modules };
+  return { size: grid.size, modules: grid.modules };
 }

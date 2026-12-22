@@ -1,45 +1,40 @@
 import type { ColumnWidth } from "../../composition/engine/columns.js";
-import { resolveColor, rgb } from "../../shared/color.js";
-import type { Color } from "../../shared/color.js";
+import { LINE_GRAY, resolveColor, rgb } from "../../shared/color.js";
+import type { Color, RGBColor } from "../../shared/color.js";
+import { DEFAULT_BORDER_WIDTH, DEFAULT_TABLE_PADDING } from "../../shared/defaults.js";
 import { formatNumber } from "../../shared/numbers.js";
 import type { Spacing } from "../../shared/spacing.js";
 import type { TextAlignment } from "../text/layout/text-layout.js";
-import { DEFAULT_BORDER_WIDTH } from "../text/text.model.js";
 import { toSpans } from "../text/text.model.js";
 import type { TextContent } from "../text/text.model.js";
 import { validateTextStyle } from "../text/text-style.js";
 import type { TextStyle } from "../text/text-style.js";
 
+/** Una celda con estilo, fondo o combinación de columnas y filas. */
 export interface Cell {
   readonly text: TextContent;
+  /** Estilo de la celda; tiene prioridad sobre el de la columna y el de la fila. */
   readonly style?: TextStyle;
   /** Fondo de la celda; tiene prioridad sobre el de la fila, la cabecera o las filas alternadas. */
   readonly fill?: Color;
+  /** Cantidad de columnas que ocupa (1 por defecto). */
   readonly colSpan?: number;
-  /** Las filas siguientes omiten las posiciones que cubre. */
+  /** Cantidad de filas que ocupa (1 por defecto); las filas siguientes omiten esas posiciones. */
   readonly rowSpan?: number;
 }
-/** Una celda: texto, número (se escribe sin ruido decimal ni notación científica) o una Cell con estilo, fondo o combinación. */
+
+/** Contenido de una celda: texto, número (sin ruido decimal ni notación científica) o una `Cell`. */
 export type CellValue = string | number | Cell;
-/** @internal Celda ya normalizada: los números pasan a texto al añadirlos. */
+
 export type StoredCell = string | Cell;
 
-/** Colores predeterminados de las tablas. */
-export const TABLE_COLORS: {
-  readonly border: Color;
-  readonly header: Color;
-  readonly stripe: Color;
-} = Object.freeze({
-  border: rgb(0.75, 0.78, 0.82),
-  header: rgb(0.94, 0.96, 0.98),
-  stripe: rgb(0.97, 0.97, 0.97),
-});
+const HEADER_FILL = rgb(0.94, 0.96, 0.98);
 
-/** @internal */
+export const DEFAULT_STRIPE_FILL: RGBColor = rgb(0.97, 0.97, 0.97);
+
 export interface TableNode {
   readonly kind: "table";
   widths: ColumnWidth[];
-  /** Alineación por columna; el estilo de cada celda tiene prioridad. */
   columnAlign: (TextAlignment | undefined)[];
   header: StoredCell[][];
   rows: StoredCell[][];
@@ -52,7 +47,6 @@ export interface TableNode {
   borderWidth: number;
   headerFill: Color;
   footerFill: Color;
-  /** Fondo de las filas pares del cuerpo (2.ª, 4.ª…); undefined las deja sin fondo. */
   stripe: Color | undefined;
 }
 
@@ -77,7 +71,7 @@ export function createTableNode(): TableNode {
   return {
     kind: "table", widths: [], columnAlign: [], header: [], rows: [], footer: [],
     style: {}, headerStyle: { bold: true }, footerStyle: { bold: true },
-    padding: 8, border: TABLE_COLORS.border, borderWidth: DEFAULT_BORDER_WIDTH,
-    headerFill: TABLE_COLORS.header, footerFill: TABLE_COLORS.header, stripe: undefined,
+    padding: DEFAULT_TABLE_PADDING, border: LINE_GRAY, borderWidth: DEFAULT_BORDER_WIDTH,
+    headerFill: HEADER_FILL, footerFill: HEADER_FILL, stripe: undefined,
   };
 }

@@ -73,6 +73,11 @@
   redondeo al céntimo es decimal (`1.005` → `1.01`).
 - CommonJS: `require("sanpdf")` funciona sin una compilación aparte.
 - Nuevo tipo público `PageSizeName` (`"A4" | "A5" | "Letter" | "Legal"`).
+- Builders unificados: `at().image()` y `at().qr()` devuelven los mismos `ImageBuilder` y `QRCodeBuilder`
+  que usa el flujo (sin alineación); `image()` y `qr()` del flujo devuelven `AlignedImageBuilder` y
+  `AlignedQRCodeBuilder`. `divider()` y `at().line()` comparten `LineBuilder`.
+- Los mensajes de validación de números no negativos dicen "debe ser cero o mayor" (sin concordancia de género).
+- Nuevo archivo `NOTICE` con el aviso de los AFM de Adobe usados para las métricas de las fuentes estándar.
 - Build: `pnpm build` limpia `dist/` antes de compilar (nuevo script `clean`), para que no se
   publiquen archivos de estructuras anteriores.
 - Nuevos scripts de desarrollo: `pnpm example:carta` y `pnpm preview`.

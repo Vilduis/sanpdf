@@ -1,9 +1,9 @@
 import type { FlowItem } from "../../composition/engine/types.js";
-import { resolveColor, rgb } from "../../shared/color.js";
+import { LINE_GRAY, resolveColor } from "../../shared/color.js";
 import type { Color } from "../../shared/color.js";
+import { DEFAULT_LINE_THICKNESS } from "../../shared/defaults.js";
 import { positive } from "../../shared/numbers.js";
 
-/** @internal */
 export interface DividerNode {
   readonly kind: "divider";
   color: Color;
@@ -11,14 +11,24 @@ export interface DividerNode {
 }
 
 export function createDividerNode(): DividerNode {
-  return { kind: "divider", color: rgb(0.75, 0.78, 0.82), thickness: 1 };
+  return { kind: "divider", color: LINE_GRAY, thickness: DEFAULT_LINE_THICKNESS };
 }
 
-export class DividerBuilder {
-  /** @internal */
-  constructor(private readonly node: DividerNode) {}
-  color(value: Color): this { this.node.color = resolveColor(value); return this; }
-  thickness(value: number): this { this.node.thickness = positive(value, "El grosor de la línea"); return this; }
+/** Ajusta el color y el grosor de una línea. */
+export class LineBuilder {
+  constructor(private readonly node: { color: Color; thickness: number }) {}
+
+  /** Color de la línea: `"#1F4788"` o `rgb(...)`. */
+  color(value: Color): this {
+    this.node.color = resolveColor(value);
+    return this;
+  }
+
+  /** Grosor en puntos (1 por defecto). */
+  thickness(value: number): this {
+    this.node.thickness = positive(value, "El grosor de la línea");
+    return this;
+  }
 }
 
 export function measureDivider(node: DividerNode, available: number, path: string): FlowItem[] {

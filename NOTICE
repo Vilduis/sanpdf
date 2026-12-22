@@ -1,0 +1,8 @@
+SanPDF incluye métricas de las fuentes estándar de PDF en
+src/features/text/fonts/font-metrics.ts.
+
+Avances AFM de Adobe en milésimas de em, indexados por byte WinAnsi menos 32.
+Datos numéricos locales; no se carga ninguna fuente ni biblioteca en ejecución.
+AFM originales: https://github.com/foliojs/pdfkit/tree/master/lib/font/data
+Aviso de los AFM: Adobe Systems Incorporated, 1985, 1987, 1989, 1997.
+Solo datos métricos; no se importa código de PDFKit.

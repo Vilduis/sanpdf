@@ -1,59 +1,70 @@
-import { DividerBuilder, createDividerNode } from "../../features/divider/divider.js";
-import { ImageBuilder } from "../../features/image/image.builder.js";
+import { createDividerNode, LineBuilder } from "../../features/divider/divider.js";
+import { AlignedImageBuilder } from "../../features/image/image.builder.js";
 import { createImageNode } from "../../features/image/image.model.js";
-import { loadImage } from "../../features/image/pdf-image.js";
-import type { PDFImage } from "../../features/image/pdf-image.js";
+import type { ImageCache } from "../../features/image/image.model.js";
 import { ListBuilder } from "../../features/list/list.builder.js";
 import { createListNode } from "../../features/list/list.model.js";
 import { createPageBreakNode } from "../../features/page-break/page-break.js";
-import { QRCodeBuilder } from "../../features/qr-code/qr-code.builder.js";
+import { AlignedQRCodeBuilder } from "../../features/qr-code/qr-code.builder.js";
 import { createQRCodeNode } from "../../features/qr-code/qr-code.model.js";
 import { TableBuilder } from "../../features/table/table.builder.js";
 import { createTableNode } from "../../features/table/table.model.js";
 import type { CellValue } from "../../features/table/table.model.js";
 import { TextBuilder } from "../../features/text/text.builder.js";
-import { createTextNode, toSpans } from "../../features/text/text.model.js";
+import { createTextNode, paragraphNode, toSpans } from "../../features/text/text.model.js";
 import type { TextContent } from "../../features/text/text.model.js";
+import { DEFAULT_GAP } from "../../shared/defaults.js";
 import { nonNegative } from "../../shared/numbers.js";
 import { requireString } from "../../shared/validate.js";
 import type { ColumnWidth } from "../engine/columns.js";
-import { DEFAULT_GAP, createColumnNode } from "../model.js";
+import { createColumnNode } from "../model.js";
 import type { ColumnNode } from "../model.js";
 
-/** Formato predeterminado de pageNumber(). */
 const DEFAULT_PAGE_NUMBER_FORMAT = "Página {page} de {pages}";
 
-/** Tamaño de fuente de heading() para los niveles 1, 2 y 3. */
 const HEADING_SIZES: Readonly<Record<1 | 2 | 3, number>> = { 1: 20, 2: 16, 3: 13 };
 
-/** Caché de imágenes por identidad de los bytes: la misma imagen repetida se incluye una sola vez. */
-type ImageCache = WeakMap<Uint8Array, PDFImage>;
-
 /**
- * Elementos que se apilan de arriba abajo y comparten el documento, el encabezado, el pie y las columnas.
- * Usa FlowBuilder (documento y columnas) o SectionBuilder (encabezado y pie).
+ * Elementos que se apilan de arriba abajo: es lo común al documento, sus columnas, el encabezado y el pie.
  */
-export abstract class FlowBase {
-  /** @internal */
+abstract class FlowBase {
   constructor(protected readonly node: ColumnNode, protected readonly images: ImageCache) {}
 
-  /** Separación vertical entre elementos, en puntos (12 por defecto). */
-  gap(value: number): this { this.node.gap = nonNegative(value, "La separación entre elementos"); return this; }
+  /** Separación vertical entre los elementos, en puntos (12 por defecto). */
+  gap(value: number): this {
+    this.node.gap = nonNegative(value, "La separación entre elementos");
+    return this;
+  }
 
-  /** Título en negrita; el nivel 1, 2 o 3 define su tamaño (20, 16 y 13 pt). */
+  /**
+   * Título en negrita. El nivel 1, 2 o 3 define su tamaño (20, 16 y 13 pt).
+   *
+   * @example
+   * doc.heading("Resumen del pedido", 2);
+   */
   heading(content: TextContent, level: 1 | 2 | 3 = 1): TextBuilder {
     if (level !== 1 && level !== 2 && level !== 3) throw new RangeError("El nivel del título debe ser 1, 2 o 3.");
     return this.text(content).fontSize(HEADING_SIZES[level]).bold();
   }
 
-  /** Texto simple o fragmentos con estilos: ["Total: ", { text: "S/ 10", style: { bold: true } }]. */
+  /**
+   * Párrafo de texto. Admite fragmentos con estilos propios; el texto largo continúa en la página siguiente.
+   *
+   * @example
+   * doc.text(["Total: ", { text: "S/ 10", style: { bold: true } }]).alignRight();
+   */
   text(content: TextContent): TextBuilder {
-    const node = createTextNode(toSpans(content));
+    const node = paragraphNode(toSpans(content));
     this.node.children.push(node);
     return new TextBuilder(node);
   }
 
-  /** Lista con viñetas; usa ordered() para numerarla. Cada elemento admite fragmentos con estilos. */
+  /**
+   * Lista con viñetas. Usa `ordered()` para numerarla; cada elemento admite fragmentos con estilos.
+   *
+   * @example
+   * doc.list("Primero", "Segundo").ordered();
+   */
   list(...items: TextContent[]): ListBuilder {
     const node = createListNode(items.map(toSpans));
     this.node.children.push(node);
@@ -61,8 +72,10 @@ export abstract class FlowBase {
   }
 
   /**
-   * Tabla con una fila de cabecera (sin argumentos, sin cabecera). Define los anchos con widths()
-   * y añade filas con row(): las celdas pueden ser texto, números o Cell.
+   * Tabla con una fila de cabecera (sin argumentos, no hay cabecera). Define los anchos con `widths()` y añade filas con `row()`.
+   *
+   * @example
+   * doc.table("Producto", "Cant.").widths("*", 60).row("Cable", 2);
    */
   table(...headers: CellValue[]): TableBuilder {
     const node = createTableNode();
@@ -72,39 +85,41 @@ export abstract class FlowBase {
   }
 
   /**
-   * Imagen JPEG o PNG con los bytes del archivo. Los bytes se leen en esta llamada; repetir los mismos
-   * bytes la incluye una sola vez en el PDF.
+   * Imagen JPEG o PNG a partir de los bytes del archivo. Repetir los mismos bytes la incluye una sola vez en el PDF.
+   *
+   * @example
+   * doc.image(await readFile("logo.png")).width(120);
    */
-  image(bytes: Uint8Array): ImageBuilder {
-    let image = this.images.get(bytes);
-    if (image === undefined) {
-      image = loadImage(bytes);
-      this.images.set(bytes, image);
-    }
-    const node = createImageNode(image);
+  image(bytes: Uint8Array): AlignedImageBuilder {
+    const node = createImageNode(bytes, this.images);
     this.node.children.push(node);
-    return new ImageBuilder(node);
+    return new AlignedImageBuilder(node);
   }
 
-  qr(content: string): QRCodeBuilder {
+  /**
+   * Código QR vectorial con el contenido indicado.
+   *
+   * @example
+   * doc.qr("https://example.com/pedidos/0001").size(90).alignRight();
+   */
+  qr(content: string): AlignedQRCodeBuilder {
     const node = createQRCodeNode(content);
     this.node.children.push(node);
-    return new QRCodeBuilder(node);
+    return new AlignedQRCodeBuilder(node);
   }
 
   /** Línea horizontal que ocupa todo el ancho disponible. */
-  divider(): DividerBuilder {
+  divider(): LineBuilder {
     const node = createDividerNode();
     this.node.children.push(node);
-    return new DividerBuilder(node);
+    return new LineBuilder(node);
   }
 
-  /** Espacio vertical de exactamente esa altura en puntos, sin la separación entre elementos. Al inicio de una página se omite. */
+  /** Espacio vertical de exactamente esa altura, en puntos, sin la separación entre elementos. Al inicio de una página se omite. */
   space(height: number): void {
     this.node.children.push({ kind: "space", height: nonNegative(height, "El espacio") });
   }
 
-  /** @internal */
   protected addRow(widths: readonly ColumnWidth[]): ColumnNode[] {
     if (!widths.length) throw new Error("columns() necesita al menos un ancho de columna.");
     const children = widths.map(width => ({ width, node: createColumnNode() }));
@@ -113,33 +128,33 @@ export abstract class FlowBase {
   }
 }
 
-/**
- * Flujo del documento y de cada una de sus columnas.
- */
+/** Flujo del documento y de cada una de sus columnas. */
 export class FlowBuilder extends FlowBase {
-  /**
-   * Continúa el contenido en una página nueva. Solo en el contenido principal (no en columnas).
-   * Al inicio de una página no hace nada: nunca crea páginas vacías.
-   */
+  /** Continúa el contenido en una página nueva. Solo en el contenido principal; nunca crea páginas vacías. */
   pageBreak(): void {
     this.node.children.push(createPageBreakNode());
   }
 
   /**
-   * Reparte el ancho en columnas lado a lado y devuelve el flujo de cada una:
-   * const [izquierda, derecha] = doc.columns("*", 90). Un número son puntos, "*" reparte el resto
-   * y { weight } da una proporción. La fila no se divide entre páginas.
+   * Reparte el ancho en columnas lado a lado y devuelve el flujo de cada una. Un número son puntos,
+   * `"*"` reparte el resto y `{ weight }` da una proporción. La fila no se divide entre páginas.
+   *
+   * @example
+   * const [izquierda, derecha] = doc.columns("*", 90);
    */
   columns<W extends readonly ColumnWidth[]>(...widths: W): { [K in keyof W]: FlowBuilder } {
     return this.addRow(widths).map(node => new FlowBuilder(node, this.images)) as { [K in keyof W]: FlowBuilder };
   }
 }
 
-/**
- * Flujo del encabezado y del pie: además de lo común, admite pageNumber().
- */
+/** Flujo del encabezado y del pie: además de lo común, admite `pageNumber()`. */
 export class SectionBuilder extends FlowBase {
-  /** Numeración con {page} y {pages}, por ejemplo "Página {page} de {pages}". */
+  /**
+   * Numeración de páginas. Usa `{page}` y `{pages}` en el formato.
+   *
+   * @example
+   * doc.footer().pageNumber("Página {page} de {pages}").alignCenter();
+   */
   pageNumber(format: string = DEFAULT_PAGE_NUMBER_FORMAT): TextBuilder {
     if (requireString(format, "El formato de numeración") === "") throw new RangeError("El formato de numeración no puede estar vacío.");
     const node = createTextNode([{ text: format }], true);
@@ -148,8 +163,10 @@ export class SectionBuilder extends FlowBase {
   }
 
   /**
-   * Reparte el ancho en columnas lado a lado y devuelve el flujo de cada una, también con pageNumber():
-   * const [izquierda, derecha] = doc.footer().columns("*", 110).
+   * Reparte el ancho en columnas lado a lado y devuelve el flujo de cada una, también con `pageNumber()`.
+   *
+   * @example
+   * const [izquierda, derecha] = doc.footer().columns("*", 110);
    */
   columns<W extends readonly ColumnWidth[]>(...widths: W): { [K in keyof W]: SectionBuilder } {
     return this.addRow(widths).map(node => new SectionBuilder(node, this.images)) as { [K in keyof W]: SectionBuilder };

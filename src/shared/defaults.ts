@@ -1,0 +1,12 @@
+export const DEFAULT_GAP = 12;
+export const DEFAULT_LIST_GAP = 4;
+export const DEFAULT_MARGIN = 40;
+export const DEFAULT_FONT = "Helvetica";
+export const DEFAULT_FONT_SIZE = 12;
+export const DEFAULT_LINE_HEIGHT_FACTOR = 1.25;
+export const DEFAULT_BORDER_WIDTH = 0.5;
+export const DEFAULT_LINE_THICKNESS = 1;
+export const DEFAULT_TABLE_PADDING = 8;
+export const DEFAULT_QR_SIZE = 100;
+export const DEFAULT_BULLET = "•";
+export const QUIET_ZONE_MODULES = 4;
