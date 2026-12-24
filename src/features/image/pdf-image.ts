@@ -111,7 +111,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
-  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255]! ^ (crc >>> 8);
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]!) & 255]! ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -159,24 +159,65 @@ function parsePNG(bytes: Uint8Array): PDFImage {
   if (header.colorType === 3 && (!palette || palette.length % 3 || palette.length > 768)) throw new Error("PNG dañado: paleta ausente o inválida.");
   const compressed = concat(data);
   const { width, height, depth, colorType } = header;
-  const colors = CHANNELS[colorType]!;
   const colorSpace: PDFValue = colorType === 3 && palette
     ? [pdfName("Indexed"), pdfName("DeviceRGB"), palette.length / 3 - 1, new PDFString(palette)]
     : pdfName(colorType === 0 || colorType === 4 ? "DeviceGray" : "DeviceRGB");
   const base = { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height, ColorSpace: colorSpace };
 
-  if (isDirectlyEmbeddable(header, transparency)) {
-    return new PDFImage(width, height, {
-      entries: { ...base, BitsPerComponent: depth, Filter: pdfName("FlateDecode"),
-        DecodeParms: new PDFDictionary({ Predictor: 15, Colors: colors, BitsPerComponent: depth, Columns: width }) },
-      data: compressed,
-    }, undefined);
-  }
-  return decodedPNG(header, inflate(compressed), base, palette, transparency);
+  if (header.interlaced) return decodedPNG(header, inflate(compressed), base, palette, transparency);
+  if (hasAlphaChannel(colorType)) return splitAlphaPNG(header, inflate(compressed), base);
+  const color = filteredStream(base, width, CHANNELS[colorType]!, depth, compressed);
+  if (!transparency) return new PDFImage(width, height, color, undefined);
+  const { alpha, opaque } = separateAlpha(header, unpackSamples(header, inflate(compressed)), palette, transparency);
+  return new PDFImage(width, height, color, opaque ? undefined : {
+    entries: { ...maskEntries(width, height), BitsPerComponent: 8, Filter: pdfName("FlateDecode") }, data: deflate(alpha),
+  });
 }
 
-function isDirectlyEmbeddable(header: PNGHeader, transparency: Uint8Array | undefined): boolean {
-  return !header.interlaced && header.colorType <= 3 && !transparency;
+function maskEntries(width: number, height: number): Record<string, PDFValue> {
+  return { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height, ColorSpace: pdfName("DeviceGray") };
+}
+
+function filteredStream(entries: Record<string, PDFValue>, columns: number, colors: number, depth: number, data: Uint8Array): ImageStream {
+  return { data, entries: { ...entries, BitsPerComponent: depth, Filter: pdfName("FlateDecode"),
+    DecodeParms: new PDFDictionary({ Predictor: 15, Colors: colors, BitsPerComponent: depth, Columns: columns }) } };
+}
+
+function splitAlphaPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDFValue>): PDFImage {
+  const { width, height, depth, colorType } = header;
+  const colors = CHANNELS[colorType]! - 1;
+  const alphaBytes = depth / 8;
+  const colorBytes = colors * alphaBytes;
+  if (raw.length < height * (1 + width * (colorBytes + alphaBytes))) throw new Error("PNG dañado: faltan datos de imagen.");
+  const color = new Uint8Array(height * (1 + width * colorBytes));
+  const alpha = new Uint8Array(height * (1 + width * alphaBytes));
+  let source = 0;
+  let colorEnd = 0;
+  let alphaEnd = 0;
+  for (let row = 0; row < height; row++) {
+    const filter = raw[source++]!;
+    if (filter > 4) throw unknownFilter(filter);
+    color[colorEnd++] = filter;
+    alpha[alphaEnd++] = filter;
+    for (let column = 0; column < width; column++) {
+      for (let i = 0; i < colorBytes; i++) color[colorEnd++] = raw[source++]!;
+      for (let i = 0; i < alphaBytes; i++) alpha[alphaEnd++] = raw[source++]!;
+    }
+  }
+  return new PDFImage(width, height, filteredStream(base, width, colors, depth, deflate(color)),
+    isOpaque(alpha, width * alphaBytes, alphaBytes) ? undefined
+      : filteredStream(maskEntries(width, height), width, 1, depth, deflate(alpha)));
+}
+
+function isOpaque(filteredAlpha: Uint8Array, rowBytes: number, sampleBytes: number): boolean {
+  let previous = new Uint8Array(rowBytes);
+  for (let start = 0; start < filteredAlpha.length; start += rowBytes + 1) {
+    const current = filteredAlpha.slice(start + 1, start + 1 + rowBytes);
+    unfilter(filteredAlpha[start]!, current, previous, sampleBytes);
+    if (current.some(byte => byte !== 255)) return false;
+    previous = current;
+  }
+  return true;
 }
 
 function concat(chunks: readonly Uint8Array[]): Uint8Array {
@@ -247,15 +288,17 @@ function separateAlpha(header: PNGHeader, samples: Uint8Array, palette: Uint8Arr
   const colorChannels = hasAlphaChannel(colorType) ? channels - 1 : channels;
   const alphaDepth = hasAlphaChannel(colorType) ? depth : 8;
   const alpha = new Uint8Array(pixels * (alphaDepth === 16 ? 2 : 1));
-  const color = new Uint8Array(pixels * colorChannels * sampleBytes);
+  const colorBytes = colorChannels * sampleBytes;
+  const color = new Uint8Array(pixels * colorBytes);
   const paletteSize = palette ? palette.length / 3 : 0;
   let opaque = true;
 
   for (let pixel = 0; pixel < pixels; pixel++) {
     const source = pixel * channels * sampleBytes;
-    color.set(samples.subarray(source, source + colorChannels * sampleBytes), pixel * colorChannels * sampleBytes);
+    const target = pixel * colorBytes;
+    for (let i = 0; i < colorBytes; i++) color[target + i] = samples[source + i]!;
     if (hasAlphaChannel(colorType)) {
-      const a = source + colorChannels * sampleBytes;
+      const a = source + colorBytes;
       if (alphaDepth === 16) { alpha[pixel * 2] = samples[a]!; alpha[pixel * 2 + 1] = samples[a + 1]!; }
       else alpha[pixel] = samples[a]!;
       if (samples[a] !== 255 || (alphaDepth === 16 && samples[a + 1] !== 255)) opaque = false;
@@ -294,14 +337,17 @@ function decodedPNG(header: PNGHeader, raw: Uint8Array, base: Record<string, PDF
   const { color, alpha, alphaDepth, opaque } = separateAlpha(header, unpackSamples(header, raw), palette, transparency);
   if (colorType === 0 && depth < 8) expandLowDepthGray(color, depth);
   const mask: ImageStream | undefined = opaque ? undefined : {
-    entries: { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height,
-      ColorSpace: pdfName("DeviceGray"), BitsPerComponent: alphaDepth, Filter: pdfName("FlateDecode") },
+    entries: { ...maskEntries(width, height), BitsPerComponent: alphaDepth, Filter: pdfName("FlateDecode") },
     data: deflate(alpha),
   };
   return new PDFImage(width, height, {
     entries: { ...base, BitsPerComponent: depth === 16 ? 16 : 8, Filter: pdfName("FlateDecode") },
     data: deflate(color),
   }, mask);
+}
+
+function unknownFilter(filter: number): Error {
+  return new Error(`PNG dañado: filtro de fila ${filter} desconocido.`);
 }
 
 function unfilter(filter: number, current: Uint8Array, previous: Uint8Array, bpp: number): void {
@@ -325,6 +371,6 @@ function unfilter(filter: number, current: Uint8Array, previous: Uint8Array, bpp
         current[i] = (current[i]! + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
       }
       return;
-    default: throw new Error(`PNG dañado: filtro de fila ${filter} desconocido.`);
+    default: throw unknownFilter(filter);
   }
 }

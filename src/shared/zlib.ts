@@ -23,7 +23,14 @@ function adler32(bytes: Uint8Array): number {
   return (b * 65536 + a) >>> 0;
 }
 
-interface Huffman { readonly counts: Uint16Array; readonly symbols: Uint16Array; }
+const FAST_BITS = 10;
+const MAX_CODE_BITS = 15;
+
+interface Huffman {
+  readonly counts: Uint16Array;
+  readonly symbols: Uint16Array;
+  readonly fast: Uint16Array;
+}
 
 function huffman(lengths: Uint8Array): Huffman {
   const counts = new Uint16Array(16);
@@ -32,7 +39,13 @@ function huffman(lengths: Uint8Array): Huffman {
   for (let length = 1; length < 15; length++) offsets[length + 1] = offsets[length]! + counts[length]!;
   const symbols = new Uint16Array(lengths.length);
   lengths.forEach((length, symbol) => { if (length) symbols[offsets[length]!++] = symbol; });
-  return { counts, symbols };
+  const fast = new Uint16Array(1 << FAST_BITS);
+  const codes = canonicalCodes(lengths);
+  lengths.forEach((length, symbol) => {
+    if (!length || length > FAST_BITS) return;
+    for (let index = codes[symbol]!; index < fast.length; index += 1 << length) fast[index] = symbol << 4 | length;
+  });
+  return { counts, symbols, fast };
 }
 
 class BitReader {
@@ -55,14 +68,36 @@ class BitReader {
     return value;
   }
 
+  private consume(count: number): void {
+    if (count > this.available) throw new Error("Datos comprimidos incompletos.");
+    this.buffer >>>= count;
+    this.available -= count;
+  }
+
   decode(table: Huffman): number {
+    while (this.available < MAX_CODE_BITS && this.position < this.end) {
+      this.buffer |= this.bytes[this.position++]! << this.available;
+      this.available += 8;
+    }
+    const entry = table.fast[this.buffer & ((1 << FAST_BITS) - 1)]!;
+    if (entry) {
+      this.consume(entry & 15);
+      return entry >> 4;
+    }
+    return this.decodeLongCode(table);
+  }
+
+  private decodeLongCode(table: Huffman): number {
     let code = 0;
     let first = 0;
     let index = 0;
-    for (let length = 1; length < 16; length++) {
-      code |= this.bits(1);
+    for (let length = 1; length <= MAX_CODE_BITS; length++) {
+      code |= (this.buffer >>> (length - 1)) & 1;
       const count = table.counts[length]!;
-      if (code - count < first) return table.symbols[index + code - first]!;
+      if (code - count < first) {
+        this.consume(length);
+        return table.symbols[index + code - first]!;
+      }
       index += count;
       first = (first + count) << 1;
       code <<= 1;
@@ -71,6 +106,7 @@ class BitReader {
   }
 
   alignedOffset(): number {
+    this.position -= this.available >> 3;
     this.buffer = 0;
     this.available = 0;
     return this.position;
@@ -94,7 +130,10 @@ class Output {
   copy(distance: number, length: number): void {
     if (distance > this.length) throw new Error("Distancia inválida en los datos comprimidos.");
     this.reserve(length);
-    for (let i = 0; i < length; i++, this.length++) this.data[this.length] = this.data[this.length - distance]!;
+    const { data } = this;
+    const end = this.length + length;
+    for (let target = this.length; target < end; target++) data[target] = data[target - distance]!;
+    this.length = end;
   }
   toBytes(): Uint8Array { return this.data.slice(0, this.length); }
 }
@@ -191,32 +230,41 @@ class BitWriter {
   toBytes(): Uint8Array { this.align(); return this.output.toBytes(); }
 }
 
-interface HuffmanNode { weight: number; symbols: number[]; }
-
 function ensureTwoSymbols(freq: number[]): void {
   let used = freq.filter(Boolean).length;
   for (let symbol = 0; used < 2; symbol++) if (!freq[symbol]) { freq[symbol] = 1; used++; }
 }
 
-function byWeightThenSymbol(a: HuffmanNode, b: HuffmanNode): number {
-  return a.weight - b.weight || a.symbols[0]! - b.symbols[0]!;
+function huffmanDepths(weights: readonly number[]): Uint8Array {
+  const leaves = weights.flatMap((weight, symbol) => weight ? [symbol] : []);
+  leaves.sort((a, b) => weights[a]! - weights[b]! || a - b);
+  const total = leaves.length * 2 - 1;
+  const nodeWeights = new Uint32Array(total);
+  const parents = new Uint16Array(total);
+  leaves.forEach((symbol, index) => { nodeWeights[index] = weights[symbol]!; });
+  let leaf = 0;
+  let inner = leaves.length;
+  const takeLightest = (created: number): number =>
+    leaf < leaves.length && (inner >= created || nodeWeights[leaf]! <= nodeWeights[inner]!) ? leaf++ : inner++;
+  for (let created = leaves.length; created < total; created++) {
+    const a = takeLightest(created);
+    const b = takeLightest(created);
+    nodeWeights[created] = nodeWeights[a]! + nodeWeights[b]!;
+    parents[a] = created;
+    parents[b] = created;
+  }
+  const depths = new Uint8Array(total);
+  for (let node = total - 2; node >= 0; node--) depths[node] = depths[parents[node]!]! + 1;
+  const lengths = new Uint8Array(weights.length);
+  leaves.forEach((symbol, index) => { lengths[symbol] = depths[index]!; });
+  return lengths;
 }
 
 function codeLengths(frequencies: ArrayLike<number>, limit: number): Uint8Array {
   const freq = Array.from(frequencies);
   ensureTwoSymbols(freq);
   for (;;) {
-    const lengths = new Uint8Array(freq.length);
-    const nodes: HuffmanNode[] = [];
-    freq.forEach((weight, symbol) => { if (weight) nodes.push({ weight, symbols: [symbol] }); });
-    while (nodes.length > 1) {
-      nodes.sort(byWeightThenSymbol);
-      const a = nodes.shift()!;
-      const b = nodes.shift()!;
-      for (const symbol of a.symbols) lengths[symbol]!++;
-      for (const symbol of b.symbols) lengths[symbol]!++;
-      nodes.push({ weight: a.weight + b.weight, symbols: a.symbols.concat(b.symbols) });
-    }
+    const lengths = huffmanDepths(freq);
     if (Math.max(...lengths) <= limit) return lengths;
     for (let i = 0; i < freq.length; i++) if (freq[i]) freq[i] = (freq[i]! + 1) >> 1;
   }
@@ -249,15 +297,10 @@ for (let index = 0; index < 29; index++) {
 }
 lengthSymbol[258] = 28;
 
-function distanceSymbol(distance: number): number {
-  let low = 0;
-  let high = 29;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if (DIST_BASE[middle]! <= distance) low = middle; else high = middle - 1;
-  }
-  return low;
-}
+const WINDOW = 32768;
+
+const distanceSymbol = new Uint8Array(WINDOW + 1);
+DIST_BASE.forEach((base, symbol) => distanceSymbol.fill(symbol, base));
 
 interface Block {
   readonly values: Int32Array;
@@ -267,39 +310,51 @@ interface Block {
   readonly end: number;
 }
 
-const WINDOW = 32768;
 const MAX_CHAIN = 128;
+const MAX_SHORT_MATCH_DISTANCE = 4096;
+const MISSES_PER_SKIP = 32;
+const MAX_SKIP = 16;
 const BLOCK_SYMBOLS = 32768;
 
-function* lz77(input: Uint8Array): Generator<Block> {
-  const head = new Int32Array(1 << 15).fill(-1);
-  const previous = new Int32Array(WINDOW);
-  const hash = (i: number) => ((input[i]! << 10) ^ (input[i + 1]! << 5) ^ input[i + 2]!) & 0x7fff;
-  const insert = (i: number) => {
-    if (i + 2 >= input.length) return;
-    const h = hash(i);
-    previous[i & (WINDOW - 1)] = head[h]!;
-    head[h] = i;
-  };
-  let values = new Int32Array(BLOCK_SYMBOLS);
-  let distances = new Int32Array(BLOCK_SYMBOLS);
-  let count = 0;
-  let start = 0;
-  let position = 0;
-  while (position < input.length) {
+function hashAt(input: Uint8Array, position: number): number {
+  return ((input[position]! << 10) ^ (input[position + 1]! << 5) ^ input[position + 2]!) & 0x7fff;
+}
+
+class MatchFinder {
+  length = 0;
+  distance = 0;
+  private readonly head: Int32Array = new Int32Array(1 << 15).fill(-1);
+  private readonly previous: Int32Array = new Int32Array(WINDOW);
+  constructor(private readonly input: Uint8Array) {}
+
+  insert(from: number, to: number): void {
+    const { input, head, previous } = this;
+    const end = Math.min(to, input.length - 2);
+    for (let position = from; position < end; position++) {
+      const hash = hashAt(input, position);
+      previous[position & (WINDOW - 1)] = head[hash]!;
+      head[hash] = position;
+    }
+  }
+
+  find(position: number): void {
+    const { input, previous } = this;
     let bestLength = 0;
     let bestDistance = 0;
     if (position + 2 < input.length) {
       const maximum = Math.min(258, input.length - position);
-      let candidate = head[hash(position)]!;
-      for (let chain = MAX_CHAIN; candidate >= 0 && position - candidate <= WINDOW && chain > 0; chain--) {
-        if (input[candidate + bestLength] === input[position + bestLength]) {
+      const oldest = Math.max(0, position - WINDOW);
+      let candidate = this.head[hashAt(input, position)]!;
+      let nextByte = input[position]!;
+      for (let chain = MAX_CHAIN; candidate >= oldest && chain > 0; chain--) {
+        if (input[candidate + bestLength] === nextByte) {
           let length = 0;
           while (length < maximum && input[candidate + length] === input[position + length]) length++;
           if (length > bestLength) {
             bestLength = length;
             bestDistance = position - candidate;
             if (length === maximum) break;
+            nextByte = input[position + length]!;
           }
         }
         const next = previous[candidate & (WINDOW - 1)]!;
@@ -307,25 +362,39 @@ function* lz77(input: Uint8Array): Generator<Block> {
         candidate = next;
       }
     }
-    if (bestLength >= 3) {
-      values[count] = 256 + bestLength;
-      distances[count++] = bestDistance;
-      for (let i = 0; i < bestLength; i++) insert(position + i);
-      position += bestLength;
-    } else {
-      values[count] = input[position]!;
-      distances[count++] = 0;
-      insert(position++);
-    }
-    if (count === BLOCK_SYMBOLS) {
-      yield { values, distances, count, start, end: position };
-      values = new Int32Array(BLOCK_SYMBOLS);
-      distances = new Int32Array(BLOCK_SYMBOLS);
-      count = 0;
-      start = position;
-    }
+    this.length = bestLength;
+    this.distance = bestDistance;
   }
-  yield { values, distances, count, start, end: position };
+}
+
+function* lz77(input: Uint8Array): Generator<Block> {
+  const finder = new MatchFinder(input);
+  let position = 0;
+  let misses = 0;
+  let skip = 0;
+  do {
+    const values = new Int32Array(BLOCK_SYMBOLS);
+    const distances = new Int32Array(BLOCK_SYMBOLS);
+    const start = position;
+    let count = 0;
+    while (count < BLOCK_SYMBOLS && position < input.length) {
+      if (skip > 0) {
+        skip--;
+        values[count++] = input[position++]!;
+        continue;
+      }
+      finder.find(position);
+      const matched = finder.length > 3 || (finder.length === 3 && finder.distance <= MAX_SHORT_MATCH_DISTANCE);
+      misses = matched ? 0 : misses + 1;
+      skip = Math.min(MAX_SKIP, Math.floor(misses / MISSES_PER_SKIP));
+      const step = matched ? finder.length : 1;
+      values[count] = matched ? 256 + step : input[position]!;
+      distances[count++] = matched ? finder.distance : 0;
+      finder.insert(position, position + step);
+      position += step;
+    }
+    yield { values, distances, count, start, end: position };
+  } while (position < input.length);
 }
 
 function writeSymbols(writer: BitWriter, block: Block, literalLengths: Uint8Array, distanceLengths: Uint8Array): void {
@@ -339,7 +408,7 @@ function writeSymbols(writer: BitWriter, block: Block, literalLengths: Uint8Arra
     writer.bits(literalCodes[257 + index]!, literalLengths[257 + index]!);
     if (LENGTH_EXTRA[index]) writer.bits(length - LENGTH_BASE[index]!, LENGTH_EXTRA[index]!);
     const distance = block.distances[i]!;
-    const symbol = distanceSymbol(distance);
+    const symbol = distanceSymbol[distance]!;
     writer.bits(distanceCodes[symbol]!, distanceLengths[symbol]!);
     if (DIST_EXTRA[symbol]) writer.bits(distance - DIST_BASE[symbol]!, DIST_EXTRA[symbol]!);
   }
@@ -366,15 +435,13 @@ function runLengths(lengths: Uint8Array): { symbol: number; extra: number; bits:
   return result;
 }
 
-function symbolCost(block: Block, literalLengths: Uint8Array, distanceLengths: Uint8Array): number {
-  let bits = literalLengths[256]!;
-  for (let i = 0; i < block.count; i++) {
-    const value = block.values[i]!;
-    if (value < 256) { bits += literalLengths[value]!; continue; }
-    const index = lengthSymbol[value - 256]!;
-    const symbol = distanceSymbol(block.distances[i]!);
-    bits += literalLengths[257 + index]! + LENGTH_EXTRA[index]! + distanceLengths[symbol]! + DIST_EXTRA[symbol]!;
-  }
+function symbolCost(literalFrequency: Uint32Array, distanceFrequency: Uint32Array,
+  literalLengths: Uint8Array, distanceLengths: Uint8Array): number {
+  let bits = 0;
+  literalFrequency.forEach((count, symbol) => {
+    bits += count * (literalLengths[symbol]! + (symbol > 256 ? LENGTH_EXTRA[symbol - 257]! : 0));
+  });
+  distanceFrequency.forEach((count, symbol) => { bits += count * (distanceLengths[symbol]! + DIST_EXTRA[symbol]!); });
   return bits;
 }
 
@@ -387,7 +454,7 @@ function writeBlock(writer: BitWriter, input: Uint8Array, block: Block, last: bo
     if (value < 256) literalFrequency[value]!++;
     else {
       literalFrequency[257 + lengthSymbol[value - 256]!]!++;
-      distanceFrequency[distanceSymbol(block.distances[i]!)]!++;
+      distanceFrequency[distanceSymbol[block.distances[i]!]!]!++;
     }
   }
   const literalLengths = codeLengths(literalFrequency, 15);
@@ -408,8 +475,8 @@ function writeBlock(writer: BitWriter, input: Uint8Array, block: Block, last: bo
 
   let headerBits = 14 + codeLengthCount * 3;
   for (const run of runs) headerBits += runLengthsTable[run.symbol]! + run.bits;
-  const dynamicBits = 3 + headerBits + symbolCost(block, literalLengths, distanceLengths);
-  const fixedBits = 3 + symbolCost(block, fixedLiteralLengths, fixedDistanceLengths);
+  const dynamicBits = 3 + headerBits + symbolCost(literalFrequency, distanceFrequency, literalLengths, distanceLengths);
+  const fixedBits = 3 + symbolCost(literalFrequency, distanceFrequency, fixedLiteralLengths, fixedDistanceLengths);
   const raw = block.end - block.start;
   const storedBits = (Math.ceil(raw / 65535) || 1) * 40 + raw * 8;
 

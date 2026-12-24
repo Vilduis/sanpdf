@@ -25,6 +25,24 @@ test("compresión: deflate/inflate propios son compatibles con zlib en ambos sen
   assert.throws(() => inflate(damaged), /Suma de verificación/);
 });
 
+test("compresión: códigos Huffman largos, coincidencias lejanas y datos poco repetitivos", () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24;
+  const noise = Uint8Array.from({ length: 32768 }, random);
+  const repeatedAtWindowLimit = new Uint8Array(65536);
+  repeatedAtWindowLimit.set(noise);
+  repeatedAtWindowLimit.set(noise, 32768);
+  const skewed = Uint8Array.from({ length: 200000 }, () => Math.min(random(), random(), random(), random()));
+  const noiseThenText = new Uint8Array(100000).fill(65);
+  noiseThenText.set(noise);
+  for (const input of [repeatedAtWindowLimit, skewed, noiseThenText]) {
+    assert.deepEqual(new Uint8Array(inflateSync(deflate(input))), input);
+    for (const level of [1, 6, 9]) assert.deepEqual(inflate(new Uint8Array(deflateSync(input, { level }))), input);
+  }
+  assert.ok(deflate(repeatedAtWindowLimit).length < 40000);
+  assert.ok(deflate(noiseThenText).length < 34000);
+});
+
 test("compresión: activada por defecto, desactivable y legible", async () => {
   const build = compress => {
     const doc = new PDF({ compress });
@@ -180,6 +198,24 @@ test("imágenes: PNG en todas sus variantes de color, profundidad, alfa y entrel
     assert.ok(near(pixel(50, y), expected[name][0], 6), `${name} izquierda ${pixel(50, y)}`);
     assert.ok(near(pixel(150, y), expected[name][1], 6), `${name} derecha ${pixel(150, y)}`);
   });
+});
+
+test("imágenes: un PNG con alfa conserva los filtros y omite la máscara si es opaco", () => {
+  const embed = options => {
+    const doc = new PDF();
+    doc.image(encodePNG({ width: 12, height: 10, ...options }));
+    return latin1(doc.toBytes());
+  };
+  for (const depth of [8, 16]) {
+    const maximum = 2 ** depth - 1;
+    const translucent = embed({ colorType: 6, depth, sample: x => [x, x, x, x === 11 ? 0 : maximum] });
+    assert.match(translucent, /\/SMask/);
+    assert.equal(translucent.match(/\/Predictor 15/g).length, 2);
+    assert.doesNotMatch(embed({ colorType: 6, depth, sample: x => [x, x, x, maximum] }), /\/SMask/);
+  }
+  const palette = [[255, 0, 0], [0, 0, 255]];
+  assert.match(embed({ colorType: 3, depth: 1, palette, transparency: [0], sample: x => [x % 2] }), /\/SMask/);
+  assert.doesNotMatch(embed({ colorType: 3, depth: 1, palette, transparency: [255], sample: x => [x % 2] }), /\/SMask/);
 });
 
 test("imágenes: errores claros y límites de ancho", () => {

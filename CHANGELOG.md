@@ -66,6 +66,7 @@
 - Imágenes más anchas que el espacio disponible o más altas que el área de contenido de la página se
   reducen proporcionalmente en lugar de fallar.
 - Las celdas y los textos muy largos ya no fallan con `Maximum call stack size exceeded`.
+- Los PNG con transparencia se procesan más rápido y, si son fotos, ocupan bastante menos en el PDF.
 - JPEG con orientación EXIF (1–8): se dibujan derechos y el layout usa la proporción ya girada.
 - QR con caracteres no ASCII: se declara el ECI 26 (UTF-8) para que los lectores los interpreten bien.
   El contenido ASCII (por ejemplo, el de SUNAT) no cambia.
