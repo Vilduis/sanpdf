@@ -264,40 +264,58 @@ const MASKS: readonly ((x: number, y: number) => boolean)[] = [
 
 function applyMask(grid: Grid, mask: number): void {
   const test = MASKS[mask]!;
-  for (let y = 0; y < grid.size; y++) for (let x = 0; x < grid.size; x++) {
-    if (!grid.reserved[y]![x] && test(x, y)) grid.modules[y]![x] = !grid.modules[y]![x];
+  for (let y = 0; y < grid.size; y++) {
+    const row = grid.modules[y]!;
+    const reserved = grid.reserved[y]!;
+    for (let x = 0; x < grid.size; x++) if (!reserved[x] && test(x, y)) row[x] = !row[x];
   }
+}
+
+const FINDER_PATTERN = 0b1011101;
+const FINDER_BITS = 7;
+const QUIET_BITS = 4;
+const FINDER_WINDOW = (1 << (FINDER_BITS + 2 * QUIET_BITS)) - 1;
+
+function linePenalty(cells: Uint8Array, start: number, step: number, size: number): number {
+  let score = 0;
+  let run = 0;
+  let previous = -1;
+  let window = 0;
+  for (let i = 0; i < size + QUIET_BITS; i++) {
+    const cell = i < size ? cells[start + i * step]! : 0;
+    if (i < size) {
+      if (cell === previous) run++;
+      else {
+        if (run >= 5) score += run - 2;
+        run = 1;
+        previous = cell;
+      }
+    }
+    window = ((window << 1) | cell) & FINDER_WINDOW;
+    if (((window >> QUIET_BITS) & ((1 << FINDER_BITS) - 1)) === FINDER_PATTERN) {
+      const lightBefore = window >> (FINDER_BITS + QUIET_BITS) === 0;
+      const lightAfter = (window & ((1 << QUIET_BITS) - 1)) === 0;
+      if (lightBefore || lightAfter) score += 40;
+    }
+  }
+  return run >= 5 ? score + run - 2 : score;
 }
 
 function penalty(grid: Grid): number {
   const { size, modules } = grid;
-  let score = 0;
-  const line = (get: (i: number) => boolean) => {
-    let run = 1;
-    for (let i = 1; i <= size; i++) {
-      if (i < size && get(i) === get(i - 1)) { run++; continue; }
-      if (run >= 5) score += run - 2;
-      run = 1;
-    }
-    const pattern = [true, false, true, true, true, false, true];
-    for (let i = 0; i + 7 <= size; i++) {
-      if (!pattern.every((dark, k) => get(i + k) === dark)) continue;
-      const lightBefore = [1, 2, 3, 4].every(k => i - k < 0 || !get(i - k));
-      const lightAfter = [0, 1, 2, 3].every(k => i + 7 + k >= size || !get(i + 7 + k));
-      if (lightBefore || lightAfter) score += 40;
-    }
-  };
-  for (let y = 0; y < size; y++) line(x => modules[y]![x]!);
-  for (let x = 0; x < size; x++) line(y => modules[y]![x]!);
-  let dark = 0;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    if (modules[y]![x]) dark++;
-    if (x + 1 < size && y + 1 < size) {
-      const value = modules[y]![x];
-      if (modules[y]![x + 1] === value && modules[y + 1]![x] === value && modules[y + 1]![x + 1] === value) score += 3;
-    }
-  }
   const total = size * size;
+  const cells = new Uint8Array(total);
+  let dark = 0;
+  for (let y = 0; y < size; y++) {
+    const row = modules[y]!;
+    for (let x = 0; x < size; x++) if (row[x]) { cells[y * size + x] = 1; dark++; }
+  }
+  let score = 0;
+  for (let i = 0; i < size; i++) score += linePenalty(cells, i * size, 1, size) + linePenalty(cells, i, size, size);
+  for (let y = 0; y + 1 < size; y++) for (let index = y * size, end = index + size - 1; index < end; index++) {
+    const sum = cells[index]! + cells[index + 1]! + cells[index + size]! + cells[index + size + 1]!;
+    if (sum === 0 || sum === 4) score += 3;
+  }
   score += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
   return score;
 }

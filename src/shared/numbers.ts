@@ -40,7 +40,13 @@ export function pdfNumber(value: number): string {
   if (Math.abs(value) >= PDF_MAX_MAGNITUDE) {
     throw new RangeError("El número excede el rango admitido por el escritor PDF.");
   }
-  return value.toFixed(PDF_DECIMALS).replace(/0+$/, "").replace(/\.$/, "").replace(/^-0$/, "0");
+  if (Number.isInteger(value)) return String(value);
+  const text = value.toFixed(PDF_DECIMALS);
+  let end = text.length;
+  while (text.endsWith("0", end)) end--;
+  if (text.endsWith(".", end)) end--;
+  const trimmed = text.slice(0, end);
+  return trimmed === "-0" ? "0" : trimmed;
 }
 
 export function decimalString(value: number): string {
