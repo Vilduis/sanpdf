@@ -14,9 +14,13 @@ export interface TextStyle {
   readonly font?: StandardFont;
   /** Tamaño en puntos (12 por defecto). */
   readonly fontSize?: number;
+  /** Usa la variante en negrita. */
   readonly bold?: boolean;
+  /** Usa la variante en cursiva. */
   readonly italic?: boolean;
+  /** Color del texto (negro por defecto). */
   readonly color?: Color;
+  /** Alineación del párrafo (`"left"` por defecto). */
   readonly align?: TextAlignment;
   /** Distancia entre líneas base, en puntos (1.25 veces el tamaño por defecto). */
   readonly lineHeight?: number;

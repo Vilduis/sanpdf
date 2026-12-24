@@ -19,10 +19,6 @@ function chunk(type, data) {
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
-/**
- * Codificador PNG de prueba. sample(x, y) devuelve los valores de cada canal
- * (ya en la profundidad indicada). Usa filtros variados para ejercitar el decodificador.
- */
 export function encodePNG({ width, height, colorType, depth = 8, sample, palette, transparency, interlace = false }) {
   const channels = CHANNELS[colorType];
   const passes = interlace ? ADAM7 : [[0, 0, 1, 1]];
@@ -66,7 +62,6 @@ export function encodePNG({ width, height, colorType, depth = 8, sample, palette
   if (palette) parts.push(chunk("PLTE", Uint8Array.from(palette.flat())));
   if (transparency) parts.push(chunk("tRNS", Uint8Array.from(transparency)));
   const data = deflateSync(Buffer.concat(rows.map(row => Buffer.from(row))));
-  // Varios IDAT para comprobar que se concatenan.
   const middle = data.length >> 1;
   parts.push(chunk("IDAT", data.subarray(0, middle)), chunk("IDAT", data.subarray(middle)), chunk("IEND", new Uint8Array(0)));
   return new Uint8Array(Buffer.concat(parts));

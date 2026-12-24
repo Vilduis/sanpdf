@@ -30,17 +30,22 @@ export class TextBuilder {
   /** Fuente estándar, por ejemplo `"Times-Roman"` o `"Courier"`. */
   font(value: StandardFont): this { return this.apply({ font: validateFont(value) }); }
 
+  /** Texto en negrita. */
   bold(): this { return this.apply({ bold: true }); }
 
+  /** Texto en cursiva. */
   italic(): this { return this.apply({ italic: true }); }
 
   /** Color del texto: `"#1F4788"` o `rgb(...)`. */
   color(value: Color): this { return this.apply({ color: resolveColor(value) }); }
 
+  /** Alinea el texto a la izquierda. */
   alignLeft(): this { return this.apply({ align: "left" }); }
 
+  /** Centra el texto. */
   alignCenter(): this { return this.apply({ align: "center" }); }
 
+  /** Alinea el texto a la derecha. */
   alignRight(): this { return this.apply({ align: "right" }); }
 
   /** Espacio interior del bloque: un número para los cuatro lados o `{ top, right, bottom, left }`. */
@@ -67,7 +72,7 @@ export class TextBuilder {
     return this;
   }
 
-  /** Todo el bloque abre esta dirección (`https:`, `mailto:` o `tel:`) al hacer clic. */
+  /** Todo el bloque abre esta dirección (`http:`, `https:`, `mailto:` o `tel:`) al hacer clic. */
   link(url: string): this {
     this.node.link = normalizeURL(url);
     return this;

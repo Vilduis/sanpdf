@@ -87,6 +87,19 @@ continúan en la página siguiente; `keepTogether()` evita que un bloque se divi
 iniciales y repetidos se conservan tal como los escribes; solo se descartan los que quedan en el
 punto donde una línea se parte sola. El tabulador equivale a cuatro espacios.
 
+`rgb()` y `hex()` crean un color que puedes reutilizar en cualquier método que lo admita:
+
+```js
+import { PDF, hex, rgb } from "sanpdf";
+
+const azul = hex("#1F4788");                  // también "1F4788" o "#abc"
+const rojo = rgb(0.8, 0.1, 0.1);              // componentes entre 0 y 1
+
+const doc = new PDF();
+doc.text("Título").color(azul);
+doc.text("Aviso").color(rojo).border(rojo, 1).padding(6);
+```
+
 ### Texto enriquecido
 
 Una lista de fragmentos mezcla estilos dentro de un párrafo. Cada fragmento es una cadena o un
@@ -120,6 +133,7 @@ doc.list("Primer punto", "Segundo punto", ["Con ", { text: "negrita", style: { b
 doc.list("Paso uno", "Paso dos", "Paso tres").ordered();          // 1. 2. 3.
 doc.list("Desde cinco", "Seis").ordered(5);
 doc.list("Con guion", "Otro").bullet("-").gap(2).indent(18);
+doc.list("Nota uno", "Nota dos").style({ fontSize: 9, color: "#555555" });
 ```
 
 ### Tablas
@@ -184,9 +198,10 @@ doc.image(logo).height(40).alignRight();
 doc.image(logo).width(200).height(50);      // se ajusta dentro del recuadro sin deformarse
 ```
 
-Sin tamaño, 1 píxel equivale a 1 punto. Si la imagen no cabe en el ancho disponible se reduce
-proporcionalmente, también con `width` o `height`. Los JPEG con orientación EXIF (fotos de móvil)
-se dibujan derechos.
+Sin tamaño, 1 píxel equivale a 1 punto. Si la imagen no cabe en el ancho disponible o en el alto útil
+de la página se reduce proporcionalmente, también con `width` o `height`. En encabezados y pies solo se
+limita el ancho, y con `at()` no se reduce. Los JPEG con orientación EXIF (fotos de móvil) se dibujan
+derechos.
 
 Los bytes se leen en el momento de llamar a `image()`: modificarlos después no tiene efecto. Si
 repites los mismos bytes (el mismo `Uint8Array`), la imagen se incluye una sola vez en el PDF.
@@ -220,7 +235,8 @@ doc.gap(8);                                    // separación entre elementos (1
 ```
 
 `pageBreak()` solo se admite en el contenido principal (no dentro de columnas, encabezados ni
-pies) y nunca crea páginas vacías. `space()` se omite al inicio de una página.
+pies) y nunca crea páginas vacías. Dentro de columnas lanza `LayoutError` al generar el documento.
+`space()` se omite al inicio de una página.
 
 ### Enlaces y marcadores
 
@@ -363,9 +379,9 @@ Un documento sin contenido produce una página en blanco.
 
 ## Uso en el navegador
 
-SanPDF no accede al disco ni a la red: `toBytes()` devuelve un `Uint8Array`. En una aplicación
-con un bundler compatible con ESM (por ejemplo, Vite) instala `sanpdf` e impórtalo como cualquier
-dependencia. Llama a esta función desde un botón para crear y descargar el PDF:
+Salvo `save()` en Node.js, SanPDF no accede al disco ni a la red: `toBytes()` devuelve un
+`Uint8Array`. En una aplicación con un bundler compatible con ESM (por ejemplo, Vite) instala
+`sanpdf` e impórtalo como cualquier dependencia. Llama a esta función desde un botón para crear y descargar el PDF:
 
 ```js
 import { PDF } from "sanpdf";
@@ -455,9 +471,11 @@ try {
 
 Los argumentos inválidos (colores, tamaños negativos, niveles de título, opciones de `new PDF()`…)
 lanzan `TypeError` o `RangeError` en la propia llamada, con mensajes en español. Los problemas de
-maquetación se detectan al generar el documento y lanzan `LayoutError`. Un elemento más alto que la página, un
+maquetación se detectan al generar el documento y lanzan `LayoutError`. Un elemento indivisible más alto que
+la página (un código QR o una fila de columnas, por ejemplo; las imágenes del contenido se reducen), un
 texto con caracteres fuera de WinAnsi o con caracteres de control también lanzan un error en lugar
-de generar un PDF incorrecto.
+de generar un PDF incorrecto. Una imagen dañada o en un formato no admitido lanza `Error` al llamar a
+`image()`.
 
 ## Ejemplo completo: factura
 

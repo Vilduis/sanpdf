@@ -23,7 +23,6 @@ export function createExample() {
     fontSize: 11,
   });
 
-  // El encabezado se repite en todas las páginas.
   const [marca, pedido] = doc.header().columns("*", "*");
   marca.text("SanPDF").fontSize(24).bold().color(azul);
   pedido.text("PEDIDO DE EJEMPLO\nN.º 0001").alignRight();
@@ -67,7 +66,6 @@ export function createExample() {
     " la API pública de SanPDF. Las posiciones, alturas y saltos de página los calcula el motor. "
     + "Los párrafos largos continúan en la siguiente página y las filas de la tabla se dividen solo si no caben en una página."]);
   notas.text(["Consulta tu pedido en ", { text: "example.com/pedidos/0001", link: "https://example.com/pedidos/0001", style: { color: azul } }]);
-  // El QR se dibuja con vectores: nítido a cualquier escala y sin imágenes.
   codigo.qr("https://example.com/pedidos/0001").size(90).alignRight();
   doc.text("¡Gracias por tu pedido!").bold().alignCenter();
 

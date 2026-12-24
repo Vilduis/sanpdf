@@ -1,4 +1,3 @@
-// Único lugar de las pruebas con rutas internas de dist: si se reorganiza src/, solo cambia este archivo.
 export { ByteWriter } from "../../dist/shared/byte-writer.js";
 export { pdfNumber } from "../../dist/shared/numbers.js";
 export { PDFDictionary, PDFName, PDFStream, PDFString } from "../../dist/core/objects.js";

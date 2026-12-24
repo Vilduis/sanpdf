@@ -1,6 +1,5 @@
 import jsQR from "jsqr";
 
-/** Rasteriza una matriz QR (con zona de silencio) y la lee con un decodificador independiente. */
 export function decodeMatrix({ size, modules }, scale = 4) {
   const border = 4;
   const side = (size + border * 2) * scale;

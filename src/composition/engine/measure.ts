@@ -7,6 +7,7 @@ import { measureQRCode } from "../../features/qr-code/qr-code.measure.js";
 import { measureTable } from "../../features/table/table.measure.js";
 import { measureTextNode } from "../../features/text/text.measure.js";
 import type { TextStyle } from "../../features/text/text-style.js";
+import { appendAll } from "../../shared/append-all.js";
 import { assertNever } from "../../shared/assert.js";
 import type { ColumnNode, Node, RowNode } from "../model.js";
 import { stack, translate } from "./blocks.js";
@@ -22,7 +23,7 @@ export function measure(node: Node, width: number, inherited: TextStyle, path: s
       case "column": return measureColumn(node, width, style, path, context);
       case "row": return measureRow(node, width, style, path, context);
       case "table": return measureTable(node, width, style, path);
-      case "image": return measureImage(node, width, path);
+      case "image": return measureImage(node, width, context.maxHeight, path);
       case "qr": return measureQRCode(node, width, path);
       case "divider": return measureDivider(node, width, path);
       case "list": return measureList(node, width, style, path);
@@ -61,7 +62,7 @@ function measureRow(node: RowNode, width: number, style: TextStyle, path: string
   node.children.forEach((child, index) => {
     const childWidth = widths[index] ?? 0;
     const block = stack(measure(child.node, childWidth, style, `${path}.row[${index + 1}]`, context));
-    commands.push(...translate(block.commands, x, 0));
+    appendAll(commands, translate(block.commands, x, 0));
     height = Math.max(height, block.height);
     x += childWidth + node.gap;
   });

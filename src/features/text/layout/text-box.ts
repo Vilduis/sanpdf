@@ -10,7 +10,7 @@ export interface TextBoxOptions extends TextLayoutOptions {
   readonly color?: Color;
 }
 
-type TextBoxLayout = Pick<TextLayout, "lines" | "font" | "size" | "height">;
+type TextBoxLayout = Pick<TextLayout, "lines" | "font" | "size">;
 
 export function layoutTextBox(text: string, options: TextBoxOptions): TextBoxLayout {
   const { x, y } = coordinates(options.x, options.y);
@@ -22,6 +22,6 @@ export function layoutTextBox(text: string, options: TextBoxOptions): TextBoxLay
   }
   finite(y + height, "El borde inferior de la caja");
   finite(x + options.width, "El borde derecho de la caja");
-  return { font: layout.font, size: layout.size, height,
+  return { font: layout.font, size: layout.size,
     lines: layout.lines.map((line) => ({ ...line, x: x + line.x, baseline: y + line.baseline })) };
 }

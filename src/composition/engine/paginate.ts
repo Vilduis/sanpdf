@@ -1,3 +1,4 @@
+import { appendAll } from "../../shared/append-all.js";
 import { DEFAULT_GAP } from "../../shared/defaults.js";
 import { TOLERANCE, fitsWithin } from "../../shared/numbers.js";
 import { resolveInsets } from "../../shared/spacing.js";
@@ -50,7 +51,7 @@ class PageFlow {
   }
 
   private place(block: Block): void {
-    this.commands.push(...translate(block.commands, 0, this.cursor));
+    appendAll(this.commands, translate(block.commands, 0, this.cursor));
     this.cursor += block.height;
   }
 
@@ -139,7 +140,7 @@ class PageFlow {
           if (!isSpacer(item)) this.atomic(item, item.path);
           else if (this.cursor > 0) this.cursor = Math.min(this.capacity, this.cursor + item.height);
           break;
-        case "overlay": this.overlay.push(...item.commands); break;
+        case "overlay": appendAll(this.overlay, item.commands); break;
         default: assertNever(item, "Elemento de flujo desconocido");
       }
     }
@@ -161,14 +162,17 @@ export function paginate(definition: PageDefinition, path: string): PagePlan[] {
     const margins = resolveInsets(definition.margins);
     const availableWidth = width - margins.left - margins.right;
     if (availableWidth <= 0) throw new Error("Los márgenes no dejan ancho útil.");
-    const context: MeasureContext = { inSection: false, pageWidth: width, marginRight: margins.right };
+    const context: MeasureContext = { inSection: false, pageWidth: width, marginRight: margins.right, maxHeight: Infinity };
     const header = measureSection(definition, "header", path, availableWidth, context);
     const footer = measureSection(definition, "footer", path, availableWidth, context);
     const top = margins.top + header.height + (header.height ? DEFAULT_GAP : 0);
     const bottom = height - margins.bottom - footer.height - (footer.height ? DEFAULT_GAP : 0);
     if (bottom <= top) throw new Error("Los márgenes, el encabezado y el pie no dejan altura útil para el contenido.");
-    const items = definition.content ? measure(definition.content, availableWidth, definition.style, `${path}.content`, context) : [];
-    return new PageFlow(bottom - top).run(items).map(({ flow, overlay }) => ({ width, height, commands: [
+    const capacity = bottom - top;
+    const items = definition.content
+      ? measure(definition.content, availableWidth, definition.style, `${path}.content`, { ...context, maxHeight: capacity })
+      : [];
+    return new PageFlow(capacity).run(items).map(({ flow, overlay }) => ({ width, height, commands: [
       ...translate(header.commands, margins.left, margins.top),
       ...translate(flow, margins.left, top),
       ...translate(footer.commands, margins.left, height - margins.bottom - footer.height),

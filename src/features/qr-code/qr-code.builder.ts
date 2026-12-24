@@ -30,9 +30,12 @@ export class QRCodeBuilder {
 
 /** Ajusta el código QR y su alineación dentro del flujo. */
 export class AlignedQRCodeBuilder extends QRCodeBuilder {
+  /** Alinea el código QR a la izquierda. */
   alignLeft(): this { this.node.align = "left"; return this; }
 
+  /** Centra el código QR. */
   alignCenter(): this { this.node.align = "center"; return this; }
 
+  /** Alinea el código QR a la derecha. */
   alignRight(): this { this.node.align = "right"; return this; }
 }

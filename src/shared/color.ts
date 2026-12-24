@@ -1,5 +1,6 @@
 import { finite, pdfNumber } from "./numbers.js";
 
+/** Color por componentes rojo, verde y azul, cada uno entre 0 y 1. */
 export interface RGBColor {
   readonly r: number;
   readonly g: number;

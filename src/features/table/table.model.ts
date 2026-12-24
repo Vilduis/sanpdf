@@ -12,6 +12,7 @@ import type { TextStyle } from "../text/text-style.js";
 
 /** Una celda con estilo, fondo o combinación de columnas y filas. */
 export interface Cell {
+  /** Contenido de la celda: texto simple o fragmentos con estilos. */
   readonly text: TextContent;
   /** Estilo de la celda; tiene prioridad sobre el de la columna y el de la fila. */
   readonly style?: TextStyle;

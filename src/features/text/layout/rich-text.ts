@@ -1,3 +1,4 @@
+import { appendAll } from "../../../shared/append-all.js";
 import type { RGBColor } from "../../../shared/color.js";
 import { DEFAULT_LINE_HEIGHT_FACTOR } from "../../../shared/defaults.js";
 import { finite, fitsWithin, positive } from "../../../shared/numbers.js";
@@ -156,12 +157,13 @@ function breakLines(paragraph: readonly Glyph[], fits: (units: number) => boolea
   };
   for (const token of tokenize(paragraph)) {
     if (token.space) {
-      pending.push(...token.glyphs);
+      appendAll(pending, token.glyphs);
       pendingUnits += token.units;
       continue;
     }
     if (fits(units + pendingUnits + token.units)) {
-      current.push(...pending, ...token.glyphs);
+      appendAll(current, pending);
+      appendAll(current, token.glyphs);
       units += pendingUnits + token.units;
     } else {
       if (current.length) finishLine();

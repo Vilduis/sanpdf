@@ -28,7 +28,7 @@ function shapeCommands({ shape, x, y }: PlacedNode, style: TextStyle, path: stri
       return [...textFragment(measureParagraph(shape.node, width, merged, path)).commands];
     }
     case "image": {
-      const { width, height } = imageSize(shape.node, Infinity);
+      const { width, height } = imageSize(shape.node, Infinity, Infinity);
       return [{ kind: "image", x: 0, y: 0, width, height, image: shape.node.image }];
     }
     case "qr": {

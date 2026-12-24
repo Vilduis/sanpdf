@@ -118,7 +118,8 @@ export class PDF extends FlowBuilder {
   }
 
   /**
-   * Guarda el PDF en disco. Solo está disponible en Node.js; en el navegador usa `toBytes()`.
+   * Guarda el PDF en disco; la carpeta de destino debe existir. Solo está disponible en Node.js; en el navegador
+   * usa `toBytes()`.
    *
    * @example
    * await doc.save("salida/informe.pdf");
@@ -158,7 +159,7 @@ function createSection(images: ImageCache): Section {
 function resolveSize(value: PageSizeName | PageSize): PageSize {
   if (typeof value === "string") {
     if (!Object.hasOwn(PageSizes, value)) {
-      throw new Error(`Tamaño de página desconocido: "${value}". Usa ${Object.keys(PageSizes).join(", ")} o [ancho, alto].`);
+      throw new RangeError(`Tamaño de página desconocido: "${value}". Usa ${Object.keys(PageSizes).join(", ")} o [ancho, alto].`);
     }
     return PageSizes[value];
   }

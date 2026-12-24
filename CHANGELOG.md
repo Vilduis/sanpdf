@@ -25,13 +25,16 @@
 - `header()` y `footer()` devuelven un `SectionBuilder` (con `pageNumber()`, sin `pageBreak()`); el
   documento y sus columnas ya no tienen `pageNumber()`.
 - `space(h)` ocupa exactamente `h`: ya no suma la separación entre elementos antes ni después.
-- Los enlaces solo admiten `http`, `https`, `mailto` y `tel`.
+- Los enlaces solo admiten `http`, `https`, `mailto` y `tel`. Un enlace con Unicode inválido lanza
+  `RangeError` en la propia llamada.
 - `textoQRSunat()`: `tipoComprobante` y `tipoDocumentoAdquirente` deben ser códigos de los catálogos
   (`TipoComprobante`, `TipoDocumentoIdentidad`); `igv` y `total` tienen el mismo límite que
   `formatearMonto()` (999 999 999 999.99) y se rechazan fechas con año menor que 1000.
 - Los valores inválidos (`gap`, `space`, colores, fuentes, enlaces, `heading(nivel)`, opciones de `new PDF()`…)
   lanzan `TypeError` o `RangeError` en la propia llamada, no al exportar. Los errores de maquetación
   siguen siendo `LayoutError` con ruta.
+- `columns()` sin anchos, un tamaño de página desconocido, una moneda o un conector no admitidos y los
+  datos inválidos de `textoQRSunat()` lanzan `RangeError`.
 - Los espacios iniciales y repetidos del texto se conservan; el tabulador equivale a cuatro espacios.
   Los caracteres fuera de WinAnsi y los de control tienen mensajes propios.
 
@@ -60,30 +63,25 @@
 - `footerRow()` nunca queda sola en una página: viaja con la última fila del cuerpo.
 - `at(x, y).text()` sin `width` ajusta las líneas hasta el margen derecho del documento y admite
   alineación centrada o a la derecha.
-- Imágenes más anchas que el espacio disponible se reducen proporcionalmente en lugar de fallar.
+- Imágenes más anchas que el espacio disponible o más altas que el área de contenido de la página se
+  reducen proporcionalmente en lugar de fallar.
+- Las celdas y los textos muy largos ya no fallan con `Maximum call stack size exceeded`.
 - JPEG con orientación EXIF (1–8): se dibujan derechos y el layout usa la proporción ya girada.
 - QR con caracteres no ASCII: se declara el ECI 26 (UTF-8) para que los lectores los interpreten bien.
   El contenido ASCII (por ejemplo, el de SUNAT) no cambia.
 - Marcadores con título vacío o inválido fallan con la ruta del elemento.
 - Las celdas de tabla se copian al añadirlas: mutar el objeto después no cambia el PDF.
-- Perú: el redondeo al céntimo es exacto sobre la representación decimal del monto.
+- Perú: el redondeo al céntimo es exacto sobre la representación decimal del monto (`1.005` → `1.01`).
 - Utilidades para Perú: `formatearMonto()`, `montoEnLetras()`, `numeroEnLetras()`,
   `validarRUC()`, `validarDNI()`, `textoQRSunat()`, `TipoComprobante` y `TipoDocumentoIdentidad`.
-- Perú: los montos muy pequeños (p. ej. `1e-7`) ya no producen `NaN`; se redondean a `0.00`, y el
-  redondeo al céntimo es decimal (`1.005` → `1.01`).
+- Perú: los montos muy pequeños (p. ej. `1e-7`) ya no producen `NaN`; se redondean a `0.00`.
 - CommonJS: `require("sanpdf")` funciona sin una compilación aparte.
 - Nuevo tipo público `PageSizeName` (`"A4" | "A5" | "Letter" | "Legal"`).
 - Builders unificados: `at().image()` y `at().qr()` devuelven los mismos `ImageBuilder` y `QRCodeBuilder`
   que usa el flujo (sin alineación); `image()` y `qr()` del flujo devuelven `AlignedImageBuilder` y
   `AlignedQRCodeBuilder`. `divider()` y `at().line()` comparten `LineBuilder`.
-- Los mensajes de validación de números no negativos dicen "debe ser cero o mayor" (sin concordancia de género).
 - Nuevo archivo `NOTICE` con el aviso de los AFM de Adobe usados para las métricas de las fuentes estándar.
-- Build: `pnpm build` limpia `dist/` antes de compilar (nuevo script `clean`), para que no se
-  publiquen archivos de estructuras anteriores.
 - Nuevos scripts de desarrollo: `pnpm example:carta` y `pnpm preview`.
-- Código reorganizado por funcionalidades (`core/`, `shared/`, `features/`, `composition/`) y sin
-  código muerto; TypeScript más estricto (`isolatedDeclarations`, `noImplicitOverride`,
-  `noImplicitReturns`, `noFallthroughCasesInSwitch`).
 - Toda la documentación está en el README; se elimina la carpeta `docs/`.
 
 ## 1.0.2

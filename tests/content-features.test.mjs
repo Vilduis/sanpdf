@@ -6,7 +6,6 @@ import { readPages } from "./helpers/reader.mjs";
 
 const WINANSI_BULLET = "\x95";
 
-/** Textos dibujados (x, y, texto) leídos de un PDF sin comprimir: pdf.js fusiona textos contiguos. */
 function textOps(bytes) {
   const pattern = /1 0 0 1 (\S+) (\S+) Tm\n<([0-9A-F]*)> Tj/g;
   return [...latin1(bytes).matchAll(pattern)].map(([, x, y, hex]) => ({
@@ -17,12 +16,12 @@ function textOps(bytes) {
 
 test("pageBreak: inicia una página nueva sin crear páginas vacías", async () => {
   const doc = new PDF({ size: "A5" });
-  doc.pageBreak(); // al inicio: se ignora
+  doc.pageBreak();
   doc.text("Capítulo 1");
   doc.pageBreak();
-  doc.pageBreak(); // seguido: se ignora
+  doc.pageBreak();
   doc.text("Capítulo 2");
-  doc.pageBreak(); // al final: no deja una página en blanco
+  doc.pageBreak();
   const pages = await readPages(doc.toBytes());
   assert.deepEqual(pages.map(page => page.text), ["Capítulo 1", "Capítulo 2"]);
 });
@@ -60,9 +59,7 @@ test("listas: viñetas, numeración y texto alineado con sangría", () => {
   const apple = op("Manzanas");
   assert.ok(bullet.x < apple.x);
   assert.equal(bullet.y, apple.y);
-  // El texto de una lista numerada empieza en la misma x para 9. y 10.
   assert.equal(op("Noveno").x, op("D\xe9cimo").x);
-  // Los números se alinean a la derecha: "9." empieza después que "10.".
   assert.ok(op("9.").x > op("10.").x);
 });
 
@@ -168,7 +165,6 @@ test("tablas: headerStyle, footerStyle y headerFill se aplican a cabecera y tota
   assert.equal(find(page, "Cable").height, 12, "el cuerpo conserva el tamaño");
   assert.equal(find(page, "Total").height, 8, "tamaño de los totales");
   assert.notEqual(find(page, "Total").fontName, find(page, "Cable").fontName, "totales en cursiva");
-  // Sin personalizar: cabecera y totales van en negrita.
   const [plain] = await readPages(build(table => table, table => table));
   assert.notEqual(find(plain, "Producto").fontName, find(plain, "Cable").fontName);
   assert.equal(find(plain, "Producto").height, 12);

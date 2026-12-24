@@ -24,9 +24,6 @@ const DEFAULT_PAGE_NUMBER_FORMAT = "Página {page} de {pages}";
 
 const HEADING_SIZES: Readonly<Record<1 | 2 | 3, number>> = { 1: 20, 2: 16, 3: 13 };
 
-/**
- * Elementos que se apilan de arriba abajo: es lo común al documento, sus columnas, el encabezado y el pie.
- */
 abstract class FlowBase {
   constructor(protected readonly node: ColumnNode, protected readonly images: ImageCache) {}
 
@@ -72,7 +69,7 @@ abstract class FlowBase {
   }
 
   /**
-   * Tabla con una fila de cabecera (sin argumentos, no hay cabecera). Define los anchos con `widths()` y añade filas con `row()`.
+   * Tabla cuya cabecera son los argumentos; sin argumentos no tiene cabecera. Define los anchos con `widths()` y añade filas con `row()`.
    *
    * @example
    * doc.table("Producto", "Cant.").widths("*", 60).row("Cable", 2);
@@ -85,7 +82,8 @@ abstract class FlowBase {
   }
 
   /**
-   * Imagen JPEG o PNG a partir de los bytes del archivo. Repetir los mismos bytes la incluye una sola vez en el PDF.
+   * Imagen JPEG o PNG a partir de los bytes del archivo; se reduce si no cabe en el ancho o el alto disponibles.
+   * Pasar el mismo `Uint8Array` varias veces la incluye una sola vez en el PDF.
    *
    * @example
    * doc.image(await readFile("logo.png")).width(120);
@@ -121,7 +119,7 @@ abstract class FlowBase {
   }
 
   protected addRow(widths: readonly ColumnWidth[]): ColumnNode[] {
-    if (!widths.length) throw new Error("columns() necesita al menos un ancho de columna.");
+    if (!widths.length) throw new RangeError("columns() necesita al menos un ancho de columna.");
     const children = widths.map(width => ({ width, node: createColumnNode() }));
     this.node.children.push({ kind: "row", children, gap: DEFAULT_GAP });
     return children.map(child => child.node);

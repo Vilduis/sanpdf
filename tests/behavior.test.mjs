@@ -8,6 +8,7 @@ import {
 } from "sanpdf";
 import { jpeg, latin1 } from "./helpers/common.mjs";
 import { deflate, encodeQR, inflate, layoutText } from "./helpers/internal.mjs";
+import { encodePNG } from "./helpers/png.mjs";
 import { decodeMatrix, qrVersion } from "./helpers/qr.mjs";
 import { readPages, renderPage } from "./helpers/reader.mjs";
 
@@ -165,6 +166,104 @@ test("imágenes: una imagen más ancha que el espacio disponible se reduce propo
   const boxed = new PDF({ size: [200, 200], margin: 20 });
   boxed.image(jpeg).width(500).height(400);
   assert.equal(boxed.pageCount, 1);
+});
+
+const imagePlacement = bytes => {
+  const [, width, height, x, y] = /([\d.]+) 0 0 ([\d.]+) ([\d.-]+) ([\d.-]+) cm/.exec(latin1(bytes)).map(Number);
+  return { width, height, x, y };
+};
+const grayPNG = (width, height) => encodePNG({ width, height, colorType: 0, sample: () => [0] });
+const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-3, `${actual} vs ${expected}`);
+
+test("imágenes: una imagen más alta que la página se reduce y cabe en una sola", () => {
+  const margin = 50;
+  const usableHeight = 300;
+  const tall = grayPNG(100, 500);
+  const build = add => {
+    const doc = new PDF({ compress: false, size: [300, usableHeight + 2 * margin], margin });
+    add(doc);
+    assert.equal(doc.pageCount, 1);
+    return imagePlacement(doc.toBytes());
+  };
+  for (const add of [doc => doc.image(tall), doc => doc.image(tall).height(1000), doc => doc.image(tall).width(150).height(900)]) {
+    const image = build(add);
+    closeTo(image.height, usableHeight);
+    closeTo(image.width, usableHeight / 5);
+    closeTo(image.y, margin);
+  }
+  const small = build(doc => doc.image(grayPNG(100, 50)));
+  closeTo(small.width, 100);
+  closeTo(small.height, 50);
+  for (const [width, height] of [[70, 3000], [333, 997], [600, 3000]]) {
+    const doc = new PDF();
+    doc.image(grayPNG(width, height));
+    assert.equal(doc.pageCount, 1, `${width}x${height}`);
+  }
+});
+
+test("imágenes: una imagen alta precedida de texto pasa completa a la página siguiente", async () => {
+  const doc = new PDF({ compress: false, size: [300, 400], margin: 50 });
+  doc.text("Antes");
+  doc.image(grayPNG(100, 500));
+  assert.equal(doc.pageCount, 2);
+  const bytes = doc.toBytes();
+  closeTo(imagePlacement(bytes).height, 300);
+  const pages = await readPages(bytes);
+  assert.equal(pages[0].text, "Antes");
+  assert.equal(pages[1].text, "");
+  const { pixel } = await renderPage(bytes, 2);
+  assert.deepEqual(pixel(80, 55), [0, 0, 0]);
+  assert.deepEqual(pixel(80, 345), [0, 0, 0]);
+});
+
+test("imágenes: el alto disponible descuenta encabezado y pie; at() no reduce", () => {
+  const doc = new PDF({ compress: false, size: [300, 400], margin: 50 });
+  doc.header().text("Encabezado");
+  doc.footer().text("Pie");
+  doc.image(grayPNG(100, 500));
+  assert.equal(doc.pageCount, 1);
+  const sectionHeight = 13.872 + 12;
+  const image = imagePlacement(doc.toBytes());
+  closeTo(image.height, 300 - 2 * sectionHeight);
+  closeTo(image.width / image.height, 0.2);
+  closeTo(image.y, 50 + sectionHeight);
+  const placed = new PDF({ compress: false, size: [300, 400], margin: 50 });
+  placed.at(0, 0).image(grayPNG(100, 500));
+  const free = imagePlacement(placed.toBytes());
+  closeTo(free.width, 100);
+  closeTo(free.height, 500);
+});
+
+test("enlaces: un Unicode inválido lanza RangeError al llamar", () => {
+  const invalid = { name: "RangeError", message: "El enlace contiene Unicode inválido." };
+  assert.throws(() => new PDF().text("x").link("https://x.com/\uD800"), invalid);
+  assert.throws(() => new PDF().text([{ text: "x", link: "https://x.com/\uDC00" }]), invalid);
+});
+
+test("contenido enorme: celdas de 150000 líneas y palabras muy largas se generan", () => {
+  const cell = new PDF({ compress: false });
+  cell.table("A").row("x\n".repeat(150000));
+  assert.ok(cell.toBytes().length > 0);
+  const word = new PDF({ compress: false });
+  word.text("x".repeat(200000));
+  word.table("A").row("x".repeat(200000));
+  assert.ok(word.toBytes().length > 0);
+});
+
+test("argumentos inválidos: tamaño, columnas y utilidades de Perú lanzan RangeError", () => {
+  assert.throws(() => new PDF().columns(), RangeError);
+  assert.throws(() => new PDF({ size: "A0" }), RangeError);
+  assert.throws(() => formatearMonto(1, { moneda: "EUR" }), RangeError);
+  assert.throws(() => montoEnLetras(1, { conector: "O" }), RangeError);
+  const datos = {
+    rucEmisor: "20131312955", tipoComprobante: TipoComprobante.FACTURA, serie: "F001", numero: 1,
+    igv: 18, total: 118, fechaEmision: "2026-10-31",
+    tipoDocumentoAdquirente: TipoDocumentoIdentidad.RUC, numeroDocumentoAdquirente: "20100070970",
+  };
+  for (const invalid of [
+    { rucEmisor: "20131312954" }, { tipoComprobante: "99" }, { serie: "F1" }, { numero: "123456789" },
+    { tipoDocumentoAdquirente: "Z" }, { numeroDocumentoAdquirente: "" }, { hash: "a|b" },
+  ]) assert.throws(() => textoQRSunat({ ...datos, ...invalid }), RangeError, JSON.stringify(invalid));
 });
 
 function withExif(orientation, littleEndian = false) {

@@ -76,24 +76,24 @@ function fecha(valor: string | Date): string {
  * }));
  */
 export function textoQRSunat(datos: DatosQRSunat): string {
-  if (!validarRUC(datos.rucEmisor)) throw new Error(`RUC del emisor inválido: "${datos.rucEmisor}".`);
+  if (!validarRUC(datos.rucEmisor)) throw new RangeError(`RUC del emisor inválido: "${datos.rucEmisor}".`);
   if (!Object.values<string>(TipoComprobante).includes(datos.tipoComprobante)) {
-    throw new Error("El tipo de comprobante debe ser un código del catálogo 01: usa TipoComprobante.");
+    throw new RangeError("El tipo de comprobante debe ser un código del catálogo 01: usa TipoComprobante.");
   }
-  if (!/^[A-Z0-9]{4}$/.test(datos.serie)) throw new Error(`Serie inválida: "${datos.serie}". Usa 4 caracteres, por ejemplo "F001".`);
+  if (!/^[A-Z0-9]{4}$/.test(datos.serie)) throw new RangeError(`Serie inválida: "${datos.serie}". Usa 4 caracteres, por ejemplo "F001".`);
   const numero = String(datos.numero);
-  if (!/^\d{1,8}$/.test(numero)) throw new Error(`Número de comprobante inválido: "${numero}". Usa hasta 8 dígitos.`);
+  if (!/^\d{1,8}$/.test(numero)) throw new RangeError(`Número de comprobante inválido: "${numero}". Usa hasta 8 dígitos.`);
   if (!Object.values<string>(TipoDocumentoIdentidad).includes(datos.tipoDocumentoAdquirente)) {
-    throw new Error("El tipo de documento del adquirente debe ser un código del catálogo 06: usa TipoDocumentoIdentidad.");
+    throw new RangeError("El tipo de documento del adquirente debe ser un código del catálogo 06: usa TipoDocumentoIdentidad.");
   }
-  if (!/^[0-9A-Za-z-]{1,15}$/.test(datos.numeroDocumentoAdquirente)) throw new Error("Número de documento del adquirente inválido.");
+  if (!/^[0-9A-Za-z-]{1,15}$/.test(datos.numeroDocumentoAdquirente)) throw new RangeError("Número de documento del adquirente inválido.");
   const campos = [
     datos.rucEmisor, datos.tipoComprobante, datos.serie, numero,
     importe(datos.igv, "El IGV"), importe(datos.total, "El total"), fecha(datos.fechaEmision),
     datos.tipoDocumentoAdquirente, datos.numeroDocumentoAdquirente,
   ];
   if (datos.hash !== undefined) {
-    if (!datos.hash || datos.hash.includes("|")) throw new Error("El valor resumen no puede estar vacío ni contener «|».");
+    if (!datos.hash || datos.hash.includes("|")) throw new RangeError("El valor resumen no puede estar vacío ni contener «|».");
     campos.push(datos.hash);
   }
   return `${campos.join("|")}|`;

@@ -134,6 +134,7 @@ export interface MeasureContext {
   readonly inSection: boolean;
   readonly pageWidth: number;
   readonly marginRight: number;
+  readonly maxHeight: number;
 }
 
 /**

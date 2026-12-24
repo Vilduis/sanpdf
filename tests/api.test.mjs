@@ -19,7 +19,6 @@ test("heading: negrita con tamaño por nivel y nivel validado", async () => {
   assert.deepEqual(["Uno", "Dos", "Tres", "Normal"].map(text => find(page, text).height), [20, 16, 13, 12]);
   assert.notEqual(find(page, "Uno").fontName, find(page, "Normal").fontName);
   for (const level of [0, 4, 1.5, NaN]) assert.throws(() => new PDF().heading("x", level), /nivel del título/);
-  // Un título admite los mismos refinamientos que un texto.
   const colored = new PDF();
   colored.heading("Azul", 2).color("#1F4788").alignCenter();
   assert.equal(colored.pageCount, 1);
@@ -80,7 +79,6 @@ test("header() y footer(): admiten varios elementos y se repiten en cada página
     assert.ok(find(page, "Empresa").transform[5] > find(page, "Reporte mensual").transform[5]);
     assert.ok(find(page, "Confidencial").transform[5] < find(page, "Reporte mensual").transform[5]);
   });
-  // Un encabezado vacío no reserva espacio.
   const bare = new PDF({ size: [300, 250], margin: 20 });
   bare.header();
   bare.text("A");
@@ -106,7 +104,6 @@ test("at(): no mueve el flujo y coloca texto en coordenadas de página", async (
   assert.ok(Math.abs(find(marked, "Marca libre").transform[4] - 150) < 1);
   const { ascent } = measureText("Marca libre", { size: 12, font: "Helvetica-Bold" });
   assert.ok(Math.abs(marked.height - find(marked, "Marca libre").transform[5] - (200 + ascent)) < 0.01);
-  // La caja con ancho ajusta las líneas dentro de 80 pt y alinea a la derecha.
   const boxed = marked.items.filter(item => /Caja|ajustada|texto|largo/.test(item.str));
   assert.ok(boxed.length >= 2);
   for (const item of boxed) assert.ok(item.transform[4] >= 10 - 1e-6 && item.transform[4] + item.width <= 90 + 1e-6);
@@ -124,7 +121,6 @@ test("at(): usa la página donde está el flujo en ese momento", async () => {
   assert.ok(pages.at(-1).text.includes("SELLO-FINAL"));
   assert.equal(pages.map(page => page.text).join(" ").split("SELLO-FINAL").length - 1, 1);
   assert.ok(Math.abs(find(pages.at(-1), "SELLO-FINAL").transform[4] - 50) < 1);
-  // Tras un salto, lo colocado pertenece a la página nueva.
   const broken = new PDF({ size: [300, 200] });
   broken.text("Uno");
   broken.pageBreak();
@@ -132,7 +128,6 @@ test("at(): usa la página donde está el flujo en ese momento", async () => {
   const [first, second] = await readPages(broken.toBytes());
   assert.ok(!first.text.includes("En la dos"));
   assert.ok(second.text.includes("En la dos"));
-  // Un documento solo con elementos colocados genera su página.
   const only = new PDF({ size: [300, 200] });
   only.at(10, 10).text("Solo colocado");
   assert.equal(only.pageCount, 1);
@@ -155,7 +150,6 @@ test("at(): caja, línea, QR e imagen se dibujan donde se indica", async () => {
   assert.ok(near(image.pixel(20, 110), [230, 20, 20], 40), `imagen izquierda ${image.pixel(20, 110)}`);
   assert.ok(near(image.pixel(70, 110), [20, 20, 230], 40), `imagen derecha ${image.pixel(70, 110)}`);
   assert.equal(jsQR(image.data, image.width, image.height)?.data, content);
-  // Una línea diagonal se orienta de (x, y) a (x2, y2).
   const diagonal = new PDF({ size: [200, 200], margin: 0 });
   diagonal.at(20, 20).line(180, 180).thickness(8);
   const { pixel } = await renderPage(diagonal.toBytes());
@@ -186,7 +180,6 @@ test("imágenes: los mismos bytes repetidos se incluyen una sola vez", () => {
   doc.pageBreak();
   doc.image(jpeg).width(50);
   assert.equal(count(doc.toBytes()), 1);
-  // Bytes distintos (aunque sean iguales en contenido) son imágenes distintas.
   const other = new PDF();
   other.image(jpeg).width(50);
   other.image(jpeg.slice()).width(50);
@@ -203,7 +196,6 @@ test("save(): escribe el archivo en disco y valida la ruta", async () => {
     assert.deepEqual(new Uint8Array(await readFile(path)), doc.toBytes());
     await assert.rejects(() => doc.save(""), /ruta del archivo/);
     await assert.rejects(() => doc.save(undefined), /ruta del archivo/);
-    // Un documento inválido no deja un archivo a medias.
     const invalid = new PDF();
     invalid.text("x").lineHeight(1);
     const target = join(directory, "invalido.pdf");

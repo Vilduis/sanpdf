@@ -15,7 +15,7 @@ const MONEDAS: Readonly<Record<Moneda, DatosMoneda>> = {
 
 function datosMoneda(moneda: Moneda): DatosMoneda {
   const datos = Object.hasOwn(MONEDAS, moneda) ? MONEDAS[moneda] : undefined;
-  if (!datos) throw new Error(`Moneda no admitida: "${String(moneda)}". Usa "PEN" o "USD".`);
+  if (!datos) throw new RangeError(`Moneda no admitida: "${String(moneda)}". Usa "PEN" o "USD".`);
   return datos;
 }
 
@@ -109,7 +109,7 @@ export interface OpcionesLetras {
 export function montoEnLetras(monto: number, opciones: OpcionesLetras = {}): string {
   const { nombre } = datosMoneda(opciones.moneda ?? "PEN");
   const conector = opciones.conector ?? "CON";
-  if (conector !== "CON" && conector !== "Y") throw new Error('El conector debe ser "CON" o "Y".');
+  if (conector !== "CON" && conector !== "Y") throw new RangeError('El conector debe ser "CON" o "Y".');
   const partes = separarCentimos(monto, "El monto", true);
   if (partes.negativo) throw new RangeError("El monto en letras no admite valores negativos.");
   return `${numeroEnLetras(partes.entero)} ${conector} ${String(partes.centimos).padStart(2, "0")}/100 ${nombre}`;

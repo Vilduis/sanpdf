@@ -1,3 +1,4 @@
+import { appendAll } from "../../shared/append-all.js";
 import { assertNever } from "../../shared/assert.js";
 import { TOLERANCE, fitsWithin } from "../../shared/numbers.js";
 import { LayoutError } from "./types.js";
@@ -32,7 +33,7 @@ export function textFragment(item: TextItem, start: number = 0, count: number = 
   const commands: Command[] = [];
   if (height > 0 && (item.fill || item.border)) commands.push(rectangle(0, 0, width, height, item));
   if (start === 0 && item.bookmark !== undefined) commands.push({ kind: "bookmark", x: 0, y: 0, title: item.bookmark });
-  if (start === 0 && count > 0) commands.push(...item.lead);
+  if (start === 0 && count > 0) appendAll(commands, item.lead);
   for (const line of layout.lines.slice(start, start + count)) {
     const baseline = padding.top + line.baseline - start * layout.lineHeight;
     for (const segment of line.segments) {
@@ -54,7 +55,7 @@ export function rowFragment(row: TableRow, starts: readonly number[], counts: re
   const commands: Command[] = [];
   row.cells.forEach((cell, index) => {
     if (height > 0) commands.push(cellBox(row, cell, 0, height));
-    commands.push(...translate(textFragment(cell.item, starts[index] ?? 0, counts[index] ?? 0).commands, cell.x, 0));
+    appendAll(commands, translate(textFragment(cell.item, starts[index] ?? 0, counts[index] ?? 0).commands, cell.x, 0));
   });
   return { height, commands };
 }
@@ -68,7 +69,7 @@ export function fullRow(row: TableRow): Block {
     const y = top(cell.row);
     const height = top(cell.row + cell.rowSpan) - y;
     if (height > 0) commands.push(cellBox(row, cell, y, height));
-    commands.push(...translate(textFragment(cell.item).commands, cell.x, y));
+    appendAll(commands, translate(textFragment(cell.item).commands, cell.x, y));
   }
   return { height: tops.at(-1) ?? 0, commands };
 }
@@ -77,7 +78,7 @@ export function stack(items: readonly FlowItem[]): Block {
   let height = 0;
   const commands: Command[] = [];
   const append = (block: Block) => {
-    commands.push(...translate(block.commands, 0, height));
+    appendAll(commands, translate(block.commands, 0, height));
     height += block.height;
   };
   for (const item of items) {

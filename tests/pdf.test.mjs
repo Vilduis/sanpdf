@@ -26,7 +26,6 @@ test("lector independiente: páginas, fuentes, acentos, metadatos y coordenadas"
     const items = content.items.filter((item) => "str" in item && item.str.length);
     assert.deepEqual(items.map((item) => item.str), [text, "Café", "Segunda línea"]);
     assert.ok(Math.abs(items[0].transform[4] - 40) < 1, "x del borde izquierdo (más el hueco lateral del glifo)");
-    // y es el borde superior del texto: la línea base queda un ascenso más abajo.
     const ascent = measureText(text, { size: 16 }).ascent;
     assert.ok(Math.abs(items[0].transform[5] - (A4[1] - 60 - ascent)) < 0.000001);
     assert.ok(Math.abs(items[1].transform[5] - items[2].transform[5] - 20) < 0.000001);
@@ -92,7 +91,6 @@ test("las doce variantes estándar admiten texto español", async () => {
   });
   await withPDF(doc.toBytes(), async (pdf) => {
     const content = await (await pdf.getPage(1)).getTextContent();
-    // Un lector puede fragmentar una línea en varios elementos, especialmente con Courier.
     const lines = new Map();
     for (const item of content.items) {
       if (!("str" in item) || !item.str) continue;
@@ -111,7 +109,6 @@ test("errores claros y repetibles sin contenido parcial", () => {
     const doc = new PDF();
     build(doc);
     assert.throws(() => doc.toBytes(), pattern);
-    // El fallo se repite igual y no deja el documento a medias.
     assert.throws(() => doc.toBytes(), pattern);
   };
   fails(doc => doc.text("Correcto\n😀"), /U\+1F600/);

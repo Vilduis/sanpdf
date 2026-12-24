@@ -136,11 +136,9 @@ test("imágenes: JPEG con proporción, alineación, datos sin recomprimir", asyn
   const bytes = doc.toBytes();
   assert.match(latin1(bytes), /\/Filter \/DCTDecode/);
   const { pixel } = await renderPage(bytes);
-  // Primera imagen: 200 × 100 centrada en x = 50–250, y = 20–120.
   assert.ok(near(pixel(90, 70), [230, 20, 20]), `rojo ${pixel(90, 70)}`);
   assert.ok(near(pixel(210, 70), [20, 20, 230]), `azul ${pixel(210, 70)}`);
   assert.ok(near(pixel(40, 70), [255, 255, 255], 2), "margen blanco a la izquierda");
-  // Segunda: 40 × 20 alineada a la derecha, tras 12 pt de separación.
   assert.ok(near(pixel(275, 142), [20, 20, 230]));
   assert.ok(near(pixel(230, 142), [255, 255, 255], 2));
 });
@@ -166,7 +164,6 @@ test("imágenes: PNG en todas sus variantes de color, profundidad, alfa y entrel
   const expected = {
     rgb8: [[255, 0, 0], [0, 0, 255]], rgb16: [[255, 0, 0], [0, 0, 255]], gray1: [[0, 0, 0], [255, 255, 255]],
     gray16: [[0, 0, 0], [255, 255, 255]], palette4: [[255, 0, 0], [0, 0, 255]],
-    // Las partes transparentes muestran el fondo verde.
     paletteAlpha: [[255, 0, 0], [0, 255, 0]], grayKey: [[0, 255, 0], [128, 128, 128]],
     rgba8: [[255, 0, 0], [0, 255, 0]], rgba16: [[255, 0, 0], [0, 255, 0]], grayAlpha: [[0, 0, 0], [0, 255, 0]],
     interlaced: [[255, 0, 0], [0, 0, 255]], interlacedAlpha: [[0, 0, 0], [0, 255, 0]],
@@ -192,7 +189,6 @@ test("imágenes: errores claros y límites de ancho", () => {
   damaged[20] ^= 1;
   assert.throws(() => new PDF().image(damaged), /suma de verificación del bloque IHDR/);
   assert.throws(() => new PDF().image(jpeg.subarray(0, 40)), /JPEG dañado/);
-  // Sin tamaño, una imagen grande se reduce al ancho disponible.
   const big = encodePNG({ width: 1000, height: 500, colorType: 0, sample: () => [0] });
   const fitted = new PDF({ size: [300, 400], margin: 50 });
   fitted.image(big);
@@ -242,7 +238,6 @@ test("separador y espacio: ocupan su altura y el espacio se omite al inicio de p
   assert.match(latin1(bytes), /1 0 0 RG\n4 w\n20 [\d.]+ m\n280 [\d.]+ l\nS/);
   const items = await textItems(bytes);
   const [top, bottom] = ["Arriba", "Abajo"].map(text => items.find(item => item.str === text).transform[5]);
-  // Primera línea (ascenso + descenso de Helvetica 12) + espacio + separador.
   assert.ok(Math.abs(top - bottom - (13.872 + 50 + 4)) < 0.01, `separación ${top - bottom}`);
   const { pixel } = await renderPage(bytes);
   const lineY = 20 + 13.872 + 50 + 2;

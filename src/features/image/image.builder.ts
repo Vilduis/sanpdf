@@ -20,9 +20,12 @@ export class ImageBuilder {
 
 /** Ajusta el tamaño y la alineación de una imagen dentro del flujo. */
 export class AlignedImageBuilder extends ImageBuilder {
+  /** Alinea la imagen a la izquierda. */
   alignLeft(): this { this.node.align = "left"; return this; }
 
+  /** Centra la imagen. */
   alignCenter(): this { this.node.align = "center"; return this; }
 
+  /** Alinea la imagen a la derecha. */
   alignRight(): this { this.node.align = "right"; return this; }
 }

@@ -6,7 +6,9 @@ import type { SpanStyle, TextStyle } from "./text-style.js";
 
 /** Un fragmento de texto con estilo propio y, si quieres, un enlace. */
 export interface Span {
+  /** Texto del fragmento. */
   readonly text: string;
+  /** Estilo propio del fragmento; tiene prioridad sobre el del párrafo. */
   readonly style?: SpanStyle;
   /** Dirección que se abre al hacer clic en el fragmento. */
   readonly link?: string;

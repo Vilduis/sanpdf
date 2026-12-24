@@ -57,7 +57,6 @@ test("texto colocado con at(): posiciones y ancho contrastados con un lector ind
   doc.at(50, 250).text(label, { width: 200 }).padding(padding).alignRight();
   const reference = measureText(label, { size: 12 });
   const textWidth = reference.width;
-  // La x de cada línea la calcula el motor de texto; aquí se contrasta con lo que lee PDF.js.
   const expectedX = ["left", "center", "right"].map(align => 60 + layoutText(label, { width: 175, size: 12, align }).lines[0].x);
   assert.ok(expectedX[0] < expectedX[1] && expectedX[1] < expectedX[2]);
   assert.ok(Math.abs(expectedX[2] + textWidth - (250 - 15)) < 1, "la línea alineada a la derecha termina en el padding derecho");
@@ -82,7 +81,6 @@ test("errores de cajas de texto se detectan antes de dibujar", () => {
     { lineHeight: 1 }, { align: "justify" }, { y: Infinity },
   ]) assert.throws(() => layoutTextBox("Ágil", { ...base, ...options }));
   const empty = layoutTextBox("", base);
-  assert.equal(empty.height, 0);
   assert.equal(empty.lines.length, 0);
 });
 
@@ -114,7 +112,6 @@ test("flujo: las líneas vacías conservan su altura", async () => {
   await withPDF(doc.toBytes(), async (reader) => {
     const { items } = await (await reader.getPage(1)).getTextContent();
     const y = (text) => items.find((item) => item.str === text).transform[5];
-    // La línea vacía ocupa su interlineado: B queda dos interlineados por debajo de A.
     const lineHeight = 12 * 1.25;
     assert.ok(Math.abs(y("A") - y("B") - 2 * lineHeight) < 1e-6);
   });

@@ -4,7 +4,7 @@ import type { ImageNode } from "./image.model.js";
 
 interface Size { readonly width: number; readonly height: number; }
 
-export function imageSize(node: ImageNode, available: number): Size {
+export function imageSize(node: ImageNode, availableWidth: number, availableHeight: number): Size {
   const ratio = node.image.width / node.image.height;
   let size: Size;
   if (node.width !== undefined && node.height !== undefined) {
@@ -17,13 +17,12 @@ export function imageSize(node: ImageNode, available: number): Size {
   } else {
     size = { width: node.image.width, height: node.image.height };
   }
-  if (size.width <= available) return size;
-  const scale = available / size.width;
-  return { width: available, height: size.height * scale };
+  const scale = Math.min(1, availableWidth / size.width, availableHeight / size.height);
+  return { width: size.width * scale, height: size.height * scale };
 }
 
-export function measureImage(node: ImageNode, available: number, path: string): FlowItem[] {
-  const { width, height } = imageSize(node, available);
+export function measureImage(node: ImageNode, available: number, maxHeight: number, path: string): FlowItem[] {
+  const { width, height } = imageSize(node, available, maxHeight);
   return [{ kind: "atomic", path, height, commands: [
     { kind: "image", x: alignOffset(node.align, available, width), y: 0, width, height, image: node.image },
   ] }];

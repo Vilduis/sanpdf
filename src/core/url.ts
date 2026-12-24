@@ -1,3 +1,5 @@
+import { hasLoneSurrogate } from "../shared/encoding.js";
+
 const ALLOWED_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto", "tel"]);
 
 export function normalizeURL(url: string): string {
@@ -7,6 +9,7 @@ export function normalizeURL(url: string): string {
     throw new RangeError(`Enlace inválido: "${url}". Incluye el esquema, por ejemplo "https://ejemplo.com" o "mailto:ventas@ejemplo.com".`);
   }
   if (!ALLOWED_SCHEMES.has(scheme.toLowerCase())) throw new RangeError("Enlace no permitido: solo http, https, mailto o tel.");
+  if (hasLoneSurrogate(url)) throw new RangeError("El enlace contiene Unicode inválido.");
   let result = "";
   for (const char of url.trim()) {
     const code = char.codePointAt(0) ?? 0;

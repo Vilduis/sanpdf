@@ -45,7 +45,6 @@ test("composición: columnas, anchos relativos y estilos heredados", async () =>
   const [page] = await readPages(doc.toBytes());
   const find = text => page.items.find(item => item.str === text);
   assert.ok(find("Cliente").transform[4] >= 20 && find("Cliente").transform[4] < 21);
-  // Las columnas se separan 12 pt: 20 + 100 + 12.
   assert.ok(find("Dirección").transform[4] >= 132 && find("Dirección").transform[4] < 133);
   assert.ok(find("TOTAL").transform[4] > 290);
   assert.equal(find("Cliente").height, 10);
@@ -63,7 +62,6 @@ test("composición: keepTogether desplaza el bloque completo a la siguiente pág
 });
 
 test("composición: errores identifican el contenedor y los límites disponibles", () => {
-  // Las filas altas se dividen; solo falla si la cabecera no deja sitio ni para una línea.
   const tooTall = new PDF({ size: [240, 200], margin: 20 });
   tooTall.table("Cabecera\n".repeat(9)).widths("*").row("Una línea\n".repeat(30));
   assert.throws(() => tooTall.toBytes(), error => error instanceof LayoutError
@@ -89,7 +87,6 @@ test("composición: el documento es reutilizable y cada exportación es independ
   const first = doc.toBytes();
   assert.deepEqual(doc.toBytes(), first);
   assert.equal(doc.pageCount, 1);
-  // Seguir añadiendo contenido cambia solo las exportaciones posteriores.
   doc.text("Añadido");
   assert.notDeepEqual(doc.toBytes(), first);
   const twin = new PDF({ title: "Reutilizable" });
