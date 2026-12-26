@@ -29,7 +29,7 @@ export type CellValue = string | number | Cell;
 
 export type StoredCell = string | Cell;
 
-const HEADER_FILL = rgb(0.94, 0.96, 0.98);
+export const DEFAULT_HEADER_FILL: RGBColor = rgb(0.94, 0.96, 0.98);
 
 export const DEFAULT_STRIPE_FILL: RGBColor = rgb(0.97, 0.97, 0.97);
 
@@ -46,7 +46,7 @@ export interface TableNode {
   padding: Spacing;
   border: Color;
   borderWidth: number;
-  headerFill: Color;
+  headerFill: Color | undefined;
   footerFill: Color;
   stripe: Color | undefined;
 }
@@ -73,6 +73,6 @@ export function createTableNode(): TableNode {
     kind: "table", widths: [], columnAlign: [], header: [], rows: [], footer: [],
     style: {}, headerStyle: { bold: true }, footerStyle: { bold: true },
     padding: DEFAULT_TABLE_PADDING, border: LINE_GRAY, borderWidth: DEFAULT_BORDER_WIDTH,
-    headerFill: HEADER_FILL, footerFill: HEADER_FILL, stripe: undefined,
+    headerFill: undefined, footerFill: DEFAULT_HEADER_FILL, stripe: undefined,
   };
 }

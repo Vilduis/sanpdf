@@ -3,12 +3,13 @@ import { columnWidths } from "../../composition/engine/columns.js";
 import type { ColumnWidth } from "../../composition/engine/columns.js";
 import { LayoutError } from "../../composition/engine/types.js";
 import type { FlowItem, TableCell, TableRow } from "../../composition/engine/types.js";
-import { resolveColor } from "../../shared/color.js";
+import { contrastingColor, resolveColor } from "../../shared/color.js";
 import type { RGBColor } from "../../shared/color.js";
 import { positive } from "../../shared/numbers.js";
 import { paragraphNode, toSpans } from "../text/text.model.js";
 import { measureParagraph } from "../text/text.measure.js";
 import type { TextStyle } from "../text/text-style.js";
+import { DEFAULT_HEADER_FILL } from "./table.model.js";
 import type { Cell, StoredCell, TableNode } from "./table.model.js";
 
 interface RowSet {
@@ -16,6 +17,7 @@ interface RowSet {
   readonly style: TextStyle;
   readonly fill: RGBColor | undefined;
   readonly stripe: RGBColor | undefined;
+  readonly textOnFill: RGBColor | undefined;
   readonly path: (first: number, last: number) => string;
 }
 
@@ -35,7 +37,8 @@ interface RowPosition {
 
 const MAX_DEDUCED_COLUMNS = 1000;
 
-export function measureTable(node: TableNode, available: number, style: TextStyle, path: string): FlowItem[] {
+export function measureTable(node: TableNode, available: number, style: TextStyle, path: string,
+  primary: RGBColor | undefined): FlowItem[] {
   const context: TableContext = {
     node, widths: columnWidths(node.widths.length ? node.widths : equalWidths(node), available),
     border: resolveColor(node.border), borderWidth: positive(node.borderWidth, "El grosor del borde de la tabla"),
@@ -44,18 +47,27 @@ export function measureTable(node: TableNode, available: number, style: TextStyl
     throw new Error(`alignColumns() recibió ${node.columnAlign.length} alineaciones para ${context.widths.length} columnas.`);
   }
   const header = stack(new RowGrouper(context, {
-    rows: node.header, style: { ...style, ...node.headerStyle }, fill: resolveColor(node.headerFill), stripe: undefined,
+    rows: node.header, style: { ...style, ...node.headerStyle }, fill: resolveColor(node.headerFill ?? primary ?? DEFAULT_HEADER_FILL), stripe: undefined,
+    textOnFill: headerTextOnTheme(node, primary),
     path: (first, last) => node.header.length === 1 ? `${path}.header` : `${path}.header[${rowRange(first, last)}]`,
   }).measure().map(group => ({ kind: "atomic" as const, path: group.path, ...fullRow(group) })));
   const body = new RowGrouper(context, {
     rows: node.rows, style, fill: undefined, stripe: node.stripe === undefined ? undefined : resolveColor(node.stripe),
+    textOnFill: undefined,
     path: (first, last) => `${path}.row[${rowRange(first, last)}]`,
   }).measure();
   const footer = new RowGrouper(context, {
     rows: node.footer, style: { ...style, ...node.footerStyle }, fill: resolveColor(node.footerFill), stripe: undefined,
+    textOnFill: undefined,
     path: (first, last) => `${path}.footer[${rowRange(first, last)}]`,
   }).measure();
   return [{ kind: "table", path, header, rows: [...body, ...footer], bodyCount: body.length }];
+}
+
+function headerTextOnTheme(node: TableNode, primary: RGBColor | undefined): RGBColor | undefined {
+  if (primary === undefined || node.headerFill !== undefined) return undefined;
+  const hasOwnColor = node.style.color !== undefined || node.headerStyle.color !== undefined;
+  return hasOwnColor ? undefined : contrastingColor(primary);
 }
 
 function validSpan(value: number | undefined): number {
@@ -142,7 +154,13 @@ class RowGrouper {
     }
     const width = this.offset(column + colSpan) - this.offset(column);
     const align = node.columnAlign[column];
-    const cellStyle: TextStyle = { ...this.set.style, ...(align === undefined ? {} : { align }), ...cell.style };
+    const textOnFill = cell.fill === undefined ? this.set.textOnFill : undefined;
+    const cellStyle: TextStyle = {
+      ...this.set.style,
+      ...(textOnFill === undefined ? {} : { color: textOnFill }),
+      ...(align === undefined ? {} : { align }),
+      ...cell.style,
+    };
     const textNode = paragraphNode(toSpans(cell.text), { padding: node.padding });
     const { item, fill } = withPath(cellPath, () => ({
       item: measureParagraph(textNode, width, cellStyle, cellPath),

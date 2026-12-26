@@ -2,6 +2,7 @@ import type { QRMatrix } from "../../features/qr-code/qr-encoder.js";
 import type { RGBColor } from "../../shared/color.js";
 import type { StandardFont } from "../../features/text/fonts/standard-fonts.js";
 import type { PDFImage } from "../../features/image/pdf-image.js";
+import type { PDFForm } from "../../core/pdf-form.js";
 import type { RichLayout } from "../../features/text/layout/rich-text.js";
 import type { Insets } from "../../shared/spacing.js";
 import type { TextStyle } from "../../features/text/text-style.js";
@@ -56,6 +57,14 @@ interface ImageCommand {
   readonly height: number;
   readonly image: PDFImage;
 }
+interface FormCommand {
+  readonly kind: "form";
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly form: PDFForm;
+}
 interface QRCodeCommand {
   readonly kind: "qr";
   readonly x: number;
@@ -79,7 +88,7 @@ interface BookmarkCommand {
   readonly title: string;
 }
 export type Command = TextCommand | NumberCommand | RectangleCommand | LineCommand
-  | ImageCommand | QRCodeCommand | LinkCommand | BookmarkCommand;
+  | ImageCommand | FormCommand | QRCodeCommand | LinkCommand | BookmarkCommand;
 export interface Block {
   readonly height: number;
   readonly commands: readonly Command[];
@@ -135,6 +144,7 @@ export interface MeasureContext {
   readonly pageWidth: number;
   readonly marginRight: number;
   readonly maxHeight: number;
+  readonly primary: RGBColor | undefined;
 }
 
 /**

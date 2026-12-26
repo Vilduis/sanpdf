@@ -40,6 +40,7 @@ export function hex(value: string): RGBColor {
 }
 
 export const BLACK: RGBColor = rgb(0, 0, 0);
+const WHITE: RGBColor = rgb(1, 1, 1);
 export const LINE_GRAY: RGBColor = rgb(0.75, 0.78, 0.82);
 
 export function resolveColor(color: Color): RGBColor {
@@ -48,6 +49,20 @@ export function resolveColor(color: Color): RGBColor {
     throw new TypeError('El color debe ser una cadena hexadecimal ("#1F4788") o un valor de rgb().');
   }
   return rgb(color.r, color.g, color.b);
+}
+
+function relativeLuminance({ r, g, b }: RGBColor): number {
+  const linear = (channel: number) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+function contrastRatio(a: RGBColor, b: RGBColor): number {
+  const [first, second] = [relativeLuminance(a), relativeLuminance(b)];
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+export function contrastingColor(background: RGBColor): RGBColor {
+  return contrastRatio(background, WHITE) > contrastRatio(background, BLACK) ? WHITE : BLACK;
 }
 
 export function colorOperator(color: Color, stroke = false): string {

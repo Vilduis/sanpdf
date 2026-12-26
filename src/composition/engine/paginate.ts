@@ -162,7 +162,9 @@ export function paginate(definition: PageDefinition, path: string): PagePlan[] {
     const margins = resolveInsets(definition.margins);
     const availableWidth = width - margins.left - margins.right;
     if (availableWidth <= 0) throw new Error("Los márgenes no dejan ancho útil.");
-    const context: MeasureContext = { inSection: false, pageWidth: width, marginRight: margins.right, maxHeight: Infinity };
+    const context: MeasureContext = {
+      inSection: false, pageWidth: width, marginRight: margins.right, maxHeight: Infinity, primary: definition.primary,
+    };
     const header = measureSection(definition, "header", path, availableWidth, context);
     const footer = measureSection(definition, "footer", path, availableWidth, context);
     const top = margins.top + header.height + (header.height ? DEFAULT_GAP : 0);

@@ -4,6 +4,7 @@ import { assertNever } from "../../shared/assert.js";
 import { BLACK, resolveColor } from "../../shared/color.js";
 import { imageSize } from "../image/image.measure.js";
 import { encodeQR } from "../qr-code/qr-encoder.js";
+import { svgSize } from "../svg/svg.measure.js";
 import { measureParagraph } from "../text/text.measure.js";
 import type { TextStyle } from "../text/text-style.js";
 import type { PlacedNode } from "./position.model.js";
@@ -30,6 +31,10 @@ function shapeCommands({ shape, x, y }: PlacedNode, style: TextStyle, path: stri
     case "image": {
       const { width, height } = imageSize(shape.node, Infinity, Infinity);
       return [{ kind: "image", x: 0, y: 0, width, height, image: shape.node.image }];
+    }
+    case "svg": {
+      const { width, height } = svgSize(shape.node, Infinity, Infinity);
+      return [{ kind: "form", x: 0, y: 0, width, height, form: shape.node.drawing.form }];
     }
     case "qr": {
       const { node } = shape;

@@ -4,10 +4,12 @@ import { resolveBorder } from "../../shared/border.js";
 import { coordinates, finite, positive } from "../../shared/numbers.js";
 import { LineBuilder } from "../divider/divider.js";
 import { createImageNode } from "../image/image.model.js";
-import type { ImageCache } from "../image/image.model.js";
 import { ImageBuilder } from "../image/image.builder.js";
 import { QRCodeBuilder } from "../qr-code/qr-code.builder.js";
 import { createQRCodeNode } from "../qr-code/qr-code.model.js";
+import { SVGBuilder } from "../svg/svg.builder.js";
+import { createSVGNode } from "../svg/svg.model.js";
+import type { ResourceCache } from "../../composition/model.js";
 import { TextBuilder } from "../text/text.builder.js";
 import { paragraphNode, toSpans } from "../text/text.model.js";
 import type { TextContent } from "../text/text.model.js";
@@ -44,7 +46,7 @@ export class PlacedBoxBuilder {
 export class PositionBuilder {
   constructor(
     private readonly append: (node: PlacedNode) => void,
-    private readonly images: ImageCache,
+    private readonly cache: ResourceCache,
     private readonly x: number,
     private readonly y: number,
   ) {
@@ -70,9 +72,16 @@ export class PositionBuilder {
 
   /** Imagen JPEG o PNG a partir de los bytes del archivo. Sin tamaño, cada píxel mide un punto. */
   image(bytes: Uint8Array): ImageBuilder {
-    const node = createImageNode(bytes, this.images);
+    const node = createImageNode(bytes, this.cache.images);
     this.place({ kind: "image", node });
     return new ImageBuilder(node);
+  }
+
+  /** Gráfico SVG dibujado como vectores. Sin tamaño, usa el del propio SVG (1 px = 0.75 pt). */
+  svg(content: string): SVGBuilder {
+    const node = createSVGNode(content, this.cache.svgs);
+    this.place({ kind: "svg", node });
+    return new SVGBuilder(node);
   }
 
   /** Código QR con el contenido indicado. */

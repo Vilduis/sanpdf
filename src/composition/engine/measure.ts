@@ -4,6 +4,7 @@ import { measureList } from "../../features/list/list.measure.js";
 import { measurePlaced } from "../../features/position/position.measure.js";
 import { measurePageBreak } from "../../features/page-break/page-break.js";
 import { measureQRCode } from "../../features/qr-code/qr-code.measure.js";
+import { measureSVG } from "../../features/svg/svg.measure.js";
 import { measureTable } from "../../features/table/table.measure.js";
 import { measureTextNode } from "../../features/text/text.measure.js";
 import type { TextStyle } from "../../features/text/text-style.js";
@@ -17,15 +18,17 @@ import type { Command, FlowItem, MeasureContext } from "./types.js";
 
 export function measure(node: Node, width: number, inherited: TextStyle, path: string, context: MeasureContext): FlowItem[] {
   try {
-    const style: TextStyle = "style" in node ? { ...inherited, ...node.style } : inherited;
+    const base = node.kind === "text" && node.heading && context.primary ? { ...inherited, color: context.primary } : inherited;
+    const style: TextStyle = "style" in node ? { ...base, ...node.style } : base;
     switch (node.kind) {
       case "text": return measureTextNode(node, width, style, path, context);
       case "column": return measureColumn(node, width, style, path, context);
       case "row": return measureRow(node, width, style, path, context);
-      case "table": return measureTable(node, width, style, path);
+      case "table": return measureTable(node, width, style, path, context.primary);
       case "image": return measureImage(node, width, context.maxHeight, path);
+      case "svg": return measureSVG(node, width, context.maxHeight, path);
       case "qr": return measureQRCode(node, width, path);
-      case "divider": return measureDivider(node, width, path);
+      case "divider": return measureDivider(node, width, path, context.primary);
       case "list": return measureList(node, width, style, path);
       case "placed": return measurePlaced(node, style, path, context);
       case "pageBreak": return measurePageBreak(path);

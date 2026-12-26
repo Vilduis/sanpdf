@@ -41,6 +41,9 @@ function draw(command: Command, { document, page, pageNumber, pageCount }: PageC
     case "image":
       page.drawImage(command.image, { x: command.x, y: command.y, width: command.width, height: command.height });
       return;
+    case "form":
+      page.drawForm(command.form, { x: command.x, y: command.y, width: command.width, height: command.height });
+      return;
     case "qr":
       page.drawQRCode(command.matrix, { x: command.x, y: command.y, size: command.size, color: command.color });
       return;

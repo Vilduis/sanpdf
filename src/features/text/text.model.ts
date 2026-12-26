@@ -36,6 +36,7 @@ export interface TextNode {
   box: BoxStyle;
   keepTogether: boolean;
   pageNumber: boolean;
+  readonly heading: boolean;
   link: string | undefined;
   bookmark: string | undefined;
 }
@@ -59,9 +60,13 @@ function copySpan(span: Span, position: number): Span {
 
 export function createTextNode(spans: Span[], pageNumber = false): TextNode {
   return {
-    kind: "text", spans, style: {}, box: {}, keepTogether: pageNumber, pageNumber,
+    kind: "text", spans, style: {}, box: {}, keepTogether: pageNumber, pageNumber, heading: false,
     link: undefined, bookmark: undefined,
   };
+}
+
+export function headingNode(spans: Span[]): TextNode {
+  return { ...createTextNode(spans), heading: true };
 }
 
 export function paragraphNode(spans: Span[], box: BoxStyle = {}): TextNode {

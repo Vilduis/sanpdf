@@ -1,31 +1,32 @@
 import { createDividerNode, LineBuilder } from "../../features/divider/divider.js";
 import { AlignedImageBuilder } from "../../features/image/image.builder.js";
 import { createImageNode } from "../../features/image/image.model.js";
-import type { ImageCache } from "../../features/image/image.model.js";
 import { ListBuilder } from "../../features/list/list.builder.js";
 import { createListNode } from "../../features/list/list.model.js";
 import { createPageBreakNode } from "../../features/page-break/page-break.js";
 import { AlignedQRCodeBuilder } from "../../features/qr-code/qr-code.builder.js";
 import { createQRCodeNode } from "../../features/qr-code/qr-code.model.js";
+import { AlignedSVGBuilder } from "../../features/svg/svg.builder.js";
+import { createSVGNode } from "../../features/svg/svg.model.js";
 import { TableBuilder } from "../../features/table/table.builder.js";
 import { createTableNode } from "../../features/table/table.model.js";
 import type { CellValue } from "../../features/table/table.model.js";
 import { TextBuilder } from "../../features/text/text.builder.js";
-import { createTextNode, paragraphNode, toSpans } from "../../features/text/text.model.js";
+import { createTextNode, headingNode, paragraphNode, toSpans } from "../../features/text/text.model.js";
 import type { TextContent } from "../../features/text/text.model.js";
 import { DEFAULT_GAP } from "../../shared/defaults.js";
 import { nonNegative } from "../../shared/numbers.js";
 import { requireString } from "../../shared/validate.js";
 import type { ColumnWidth } from "../engine/columns.js";
 import { createColumnNode } from "../model.js";
-import type { ColumnNode } from "../model.js";
+import type { ColumnNode, ResourceCache } from "../model.js";
 
 const DEFAULT_PAGE_NUMBER_FORMAT = "Página {page} de {pages}";
 
 const HEADING_SIZES: Readonly<Record<1 | 2 | 3, number>> = { 1: 20, 2: 16, 3: 13 };
 
 abstract class FlowBase {
-  constructor(protected readonly node: ColumnNode, protected readonly images: ImageCache) {}
+  constructor(protected readonly node: ColumnNode, protected readonly cache: ResourceCache) {}
 
   /** Separación vertical entre los elementos, en puntos (12 por defecto). */
   gap(value: number): this {
@@ -41,7 +42,9 @@ abstract class FlowBase {
    */
   heading(content: TextContent, level: 1 | 2 | 3 = 1): TextBuilder {
     if (level !== 1 && level !== 2 && level !== 3) throw new RangeError("El nivel del título debe ser 1, 2 o 3.");
-    return this.text(content).fontSize(HEADING_SIZES[level]).bold();
+    const node = headingNode(toSpans(content));
+    this.node.children.push(node);
+    return new TextBuilder(node).fontSize(HEADING_SIZES[level]).bold();
   }
 
   /**
@@ -89,9 +92,22 @@ abstract class FlowBase {
    * doc.image(await readFile("logo.png")).width(120);
    */
   image(bytes: Uint8Array): AlignedImageBuilder {
-    const node = createImageNode(bytes, this.images);
+    const node = createImageNode(bytes, this.cache.images);
     this.node.children.push(node);
     return new AlignedImageBuilder(node);
+  }
+
+  /**
+   * Gráfico SVG dibujado como vectores, con su texto seleccionable; se reduce si no cabe.
+   * Sin tamaño, usa el del propio SVG (1 px = 0.75 pt).
+   *
+   * @example
+   * doc.svg(await readFile("grafico.svg", "utf8")).width(400).alignCenter();
+   */
+  svg(content: string): AlignedSVGBuilder {
+    const node = createSVGNode(content, this.cache.svgs);
+    this.node.children.push(node);
+    return new AlignedSVGBuilder(node);
   }
 
   /**
@@ -141,7 +157,7 @@ export class FlowBuilder extends FlowBase {
    * const [izquierda, derecha] = doc.columns("*", 90);
    */
   columns<W extends readonly ColumnWidth[]>(...widths: W): { [K in keyof W]: FlowBuilder } {
-    return this.addRow(widths).map(node => new FlowBuilder(node, this.images)) as { [K in keyof W]: FlowBuilder };
+    return this.addRow(widths).map(node => new FlowBuilder(node, this.cache)) as { [K in keyof W]: FlowBuilder };
   }
 }
 
@@ -167,6 +183,6 @@ export class SectionBuilder extends FlowBase {
    * const [izquierda, derecha] = doc.footer().columns("*", 110);
    */
   columns<W extends readonly ColumnWidth[]>(...widths: W): { [K in keyof W]: SectionBuilder } {
-    return this.addRow(widths).map(node => new SectionBuilder(node, this.images)) as { [K in keyof W]: SectionBuilder };
+    return this.addRow(widths).map(node => new SectionBuilder(node, this.cache)) as { [K in keyof W]: SectionBuilder };
   }
 }

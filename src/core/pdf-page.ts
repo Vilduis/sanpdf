@@ -6,6 +6,7 @@ import { encodeWinAnsi } from "../features/text/fonts/win-ansi.js";
 import { validateFont } from "../features/text/fonts/standard-fonts.js";
 import type { StandardFont } from "../features/text/fonts/standard-fonts.js";
 import type { PDFImage } from "../features/image/pdf-image.js";
+import type { PDFForm } from "./pdf-form.js";
 import { ByteWriter } from "../shared/byte-writer.js";
 import { toHex } from "../shared/encoding.js";
 import { normalizeURL } from "./url.js";
@@ -23,6 +24,7 @@ export class PDFPage {
   private readonly commands: string[] = [];
   private readonly fonts = new Map<StandardFont, string>();
   private readonly images = new Map<PDFImage, string>();
+  private readonly forms = new Map<PDFForm, string>();
   private readonly links: PageLink[] = [];
 
   constructor(readonly width: number, readonly height: number) {}
@@ -92,6 +94,18 @@ export class PDFPage {
     return this;
   }
 
+  drawForm(form: PDFForm, options: ImageOptions): this {
+    const { x, y } = coordinates(options.x, options.y);
+    const width = positive(options.width, "El ancho del SVG");
+    const height = positive(options.height, "El alto del SVG");
+    const resource = this.forms.get(form) ?? `Fm${this.forms.size + 1}`;
+    const matrix = [width / form.width, 0, 0, height / form.height, x, this.height - y - height];
+    const command = ["q", `${matrix.map(pdfNumber).join(" ")} cm`, `/${resource} Do`, "Q"].join("\n");
+    this.forms.set(form, resource);
+    this.commands.push(command);
+    return this;
+  }
+
   drawQRCode({ size: count, modules }: QRMatrix, options: QRCodeOptions): this {
     const { x, y } = coordinates(options.x, options.y);
     const size = positive(options.size, "El tamaño del código QR");
@@ -125,11 +139,12 @@ export class PDFPage {
     content: Uint8Array;
     fonts: ReadonlyMap<StandardFont, string>;
     images: ReadonlyMap<PDFImage, string>;
+    forms: ReadonlyMap<PDFForm, string>;
     links: readonly PageLink[];
   } {
     const writer = new ByteWriter();
     writer.writeAscii(this.commands.length ? this.commands.join("\n") + "\n" : "");
-    return { content: writer.toBytes(), fonts: new Map(this.fonts), images: new Map(this.images), links: [...this.links] };
+    return { content: writer.toBytes(), fonts: new Map(this.fonts), images: new Map(this.images), forms: new Map(this.forms), links: [...this.links] };
   }
 }
 

@@ -9,6 +9,7 @@ import type { PageSize } from "./page-sizes.js";
 import { PDFDictionary, PDFStream, PDFString, pdfName } from "./objects.js";
 import type { PDFReference, PDFValue } from "./objects.js";
 import { PDFPage } from "./pdf-page.js";
+import type { FormGraphicsState, PDFForm } from "./pdf-form.js";
 
 const METADATA_FIELDS = {
   title: "Title",
@@ -49,6 +50,7 @@ class Serializer {
   private readonly registry = new ObjectRegistry();
   private readonly fonts = new Map<StandardFont, PDFReference>();
   private readonly images = new Map<PDFImage, PDFReference>();
+  private readonly forms = new Map<PDFForm, PDFReference>();
   private readonly pages = new Map<PDFPage, PDFReference>();
   private readonly catalog = this.registry.reserve();
   private readonly pageTree = this.registry.reserve();
@@ -79,10 +81,11 @@ class Serializer {
     const fontResources: Record<string, PDFValue> = {};
     for (const [font, resource] of snapshot.fonts) fontResources[resource] = this.fontReference(font);
     const resources: Record<string, PDFValue> = { Font: new PDFDictionary(fontResources) };
-    if (snapshot.images.size) {
-      const images: Record<string, PDFValue> = {};
-      for (const [image, resource] of snapshot.images) images[resource] = this.imageReference(image);
-      resources.XObject = new PDFDictionary(images);
+    if (snapshot.images.size || snapshot.forms.size) {
+      const objects: Record<string, PDFValue> = {};
+      for (const [image, resource] of snapshot.images) objects[resource] = this.imageReference(image);
+      for (const [form, resource] of snapshot.forms) objects[resource] = this.formReference(form);
+      resources.XObject = new PDFDictionary(objects);
     }
     const entries: Record<string, PDFValue> = {
       Type: pdfName("Page"), Parent: this.pageTree,
@@ -99,10 +102,46 @@ class Serializer {
     return this.registry.add(new PDFDictionary(entries));
   }
 
-  private contentStream(content: Uint8Array): PDFStream {
+  private contentStream(content: Uint8Array, entries: Record<string, PDFValue> = {}): PDFStream {
     return this.compress
-      ? new PDFStream(deflate(content), new PDFDictionary({ Filter: pdfName("FlateDecode") }))
-      : new PDFStream(content);
+      ? new PDFStream(deflate(content), new PDFDictionary({ ...entries, Filter: pdfName("FlateDecode") }))
+      : new PDFStream(content, new PDFDictionary(entries));
+  }
+
+  private formReference(form: PDFForm): PDFReference {
+    let reference = this.forms.get(form);
+    if (!reference) {
+      const entries: Record<string, PDFValue> = {
+        Type: pdfName("XObject"), Subtype: pdfName("Form"), BBox: [0, 0, form.width, form.height],
+        Resources: this.formResources(form),
+      };
+      if (form.group) {
+        entries.Group = new PDFDictionary({ S: pdfName("Transparency"), CS: pdfName(form.group), I: true });
+      }
+      reference = this.registry.add(this.contentStream(asciiBytes(form.content), entries));
+      this.forms.set(form, reference);
+    }
+    return reference;
+  }
+
+  private formResources(form: PDFForm): PDFDictionary {
+    const resources: Record<string, PDFValue> = {};
+    const add = (category: string, entries: readonly (readonly [string, PDFValue])[]) => {
+      if (entries.length) resources[category] = new PDFDictionary(Object.fromEntries(entries));
+    };
+    add("Font", [...form.fonts].map(([font, name]) => [name, this.fontReference(font)] as const));
+    add("ExtGState", [...form.graphicsStates].map(([name, state]) => [name, this.graphicsState(state)] as const));
+    add("Pattern", [...form.patterns]);
+    add("XObject", [...form.forms].map(([child, name]) => [name, this.formReference(child)] as const));
+    return new PDFDictionary(resources);
+  }
+
+  private graphicsState({ alpha, mask }: FormGraphicsState): PDFDictionary {
+    const entries: Record<string, PDFValue> = { Type: pdfName("ExtGState"), ca: alpha, CA: alpha };
+    if (mask) {
+      entries.SMask = new PDFDictionary({ Type: pdfName("Mask"), S: pdfName("Luminosity"), G: this.formReference(mask) });
+    }
+    return new PDFDictionary(entries);
   }
 
   private fontReference(font: StandardFont): PDFReference {
