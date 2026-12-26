@@ -3,6 +3,7 @@ import type { StandardFont } from "../features/text/fonts/standard-fonts.js";
 import type { ImageStream, PDFImage } from "../features/image/pdf-image.js";
 import { asciiBytes, utf16be } from "../shared/encoding.js";
 import { finite } from "../shared/numbers.js";
+import type { OutputBytes } from "../shared/byte-writer.js";
 import { writePDF } from "./pdf-writer.js";
 import { ObjectRegistry } from "./object-registry.js";
 import type { PageSize } from "./page-sizes.js";
@@ -66,7 +67,7 @@ class Serializer {
     this.registry.set(this.pageTree, new PDFDictionary({ Type: pdfName("Pages"), Kids: kids, Count: kids.length }));
   }
 
-  finish(bookmarks: readonly Bookmark[], metadata: Readonly<Partial<Record<MetadataKey, string>>>): Uint8Array {
+  finish(bookmarks: readonly Bookmark[], metadata: Readonly<Partial<Record<MetadataKey, string>>>): OutputBytes {
     const catalogEntries: Record<string, PDFValue> = { Type: pdfName("Catalog"), Pages: this.pageTree };
     if (bookmarks.length) {
       catalogEntries.Outlines = this.writeOutlines(bookmarks);
@@ -222,7 +223,7 @@ export class PDFDocument {
     return this;
   }
 
-  toBytes(): Uint8Array {
+  toBytes(): OutputBytes {
     const serializer = new Serializer(this.metadata.compress ?? true);
     serializer.writePages(this.pages);
     return serializer.finish(this.bookmarks, this.metadata);

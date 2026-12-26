@@ -1,5 +1,7 @@
 import { asciiBytes } from "./encoding.js";
 
+export type OutputBytes = ReturnType<typeof Uint8Array.from>;
+
 export class ByteWriter {
   private readonly chunks: Uint8Array[] = [];
   private byteLength = 0;
@@ -18,7 +20,7 @@ export class ByteWriter {
     this.write(asciiBytes(text));
   }
 
-  toBytes(): Uint8Array {
+  toBytes(): OutputBytes {
     const result = new Uint8Array(this.length);
     let offset = 0;
     for (const chunk of this.chunks) {

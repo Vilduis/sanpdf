@@ -2,9 +2,10 @@ import { PDFDictionary } from "./objects.js";
 import type { PDFReference } from "./objects.js";
 import type { ObjectRegistry } from "./object-registry.js";
 import { ByteWriter } from "../shared/byte-writer.js";
+import type { OutputBytes } from "../shared/byte-writer.js";
 import { writeObject } from "./object-writer.js";
 
-export function writePDF(registry: ObjectRegistry, root: PDFReference, info: PDFReference): Uint8Array {
+export function writePDF(registry: ObjectRegistry, root: PDFReference, info: PDFReference): OutputBytes {
   const writer = new ByteWriter();
   writer.writeAscii("%PDF-1.7\n%");
   writer.write(new Uint8Array([0xe2, 0xe3, 0xcf, 0xd3, 10]));

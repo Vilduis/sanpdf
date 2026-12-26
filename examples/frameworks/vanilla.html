@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Informe de ventas</title>
+  <script type="importmap">
+    { "imports": { "sanpdf": "https://cdn.jsdelivr.net/npm/sanpdf@2.1.0/dist/index.js" } }
+  </script>
+</head>
+<body>
+  <button type="button" id="descargar">Descargar PDF</button>
+  <p id="error" role="alert"></p>
+  <iframe id="vista" title="Vista previa del informe de ventas" width="100%" height="600"></iframe>
+
+  <script type="module">
+    import { crearInforme } from "./informe.js";
+
+    const ventas = [
+      { producto: "Teclado", total: 350 },
+      { producto: "Monitor", total: 1280.5 },
+    ];
+    const error = document.querySelector("#error");
+    const mostrarError = causa => { error.textContent = `No se pudo generar el PDF: ${causa.message}`; };
+
+    try {
+      document.querySelector("#vista").src = URL.createObjectURL(crearInforme(ventas).toBlob());
+    } catch (causa) {
+      mostrarError(causa);
+    }
+
+    document.querySelector("#descargar").addEventListener("click", async () => {
+      try {
+        await crearInforme(ventas).download("informe-ventas.pdf");
+      } catch (causa) {
+        mostrarError(causa);
+      }
+    });
+  </script>
+</body>
+</html>

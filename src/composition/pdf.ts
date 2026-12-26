@@ -10,6 +10,7 @@ import { DEFAULT_MARGIN } from "../shared/defaults.js";
 import { positive } from "../shared/numbers.js";
 import { requireBoolean, requireString } from "../shared/validate.js";
 import { resolveInsets } from "../shared/spacing.js";
+import type { OutputBytes } from "../shared/byte-writer.js";
 import type { RGBColor } from "../shared/color.js";
 import type { Spacing } from "../shared/spacing.js";
 import { createPDFBlob, downloadBlob, requireDocument } from "./browser.js";
@@ -123,7 +124,7 @@ export class PDF extends FlowBuilder {
   get pageCount(): number { return this.plan().length; }
 
   /** Genera el archivo PDF como bytes. Puedes llamarlo varias veces; el documento no cambia. */
-  toBytes(): Uint8Array {
+  toBytes(): OutputBytes {
     return render(this.plan(), this.options).toBytes();
   }
 
